@@ -236,6 +236,21 @@ header h1 {
   color: #778597;
   font-size: 12px;
 }
+.inventory-unit-buttons {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.unit-row-actions {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  min-width: max-content;
+}
+.row-delete {
+  color: #b14c4c;
+}
 .btn {
   min-height: 38px;
   display: inline-flex;
@@ -273,6 +288,14 @@ header h1 {
 }
 .btn-ghost:hover {
   background: #f0f3f7;
+}
+.btn-danger {
+  color: #fff;
+  background: #c23d45;
+}
+.btn-danger:hover {
+  background: #a82d35;
+  transform: translateY(-1px);
 }
 .btn:disabled {
   opacity: 0.45;
@@ -1874,10 +1897,25 @@ td small {
   border-radius: 7px;
   font-size: 11px;
 }
+.uppercase-input {
+  text-transform: uppercase;
+}
 .form-group input:focus,
 .form-group select:focus {
   border-color: #70a6ed;
   box-shadow: 0 0 0 3px #1769e00d;
+}
+.form-group input:read-only {
+  color: #647184;
+  background: #eef1f5;
+  border-color: #c5ced8;
+  cursor: not-allowed;
+}
+.form-group select:disabled {
+  color: #647184;
+  background: #eef1f5;
+  border-color: #c5ced8;
+  cursor: not-allowed;
 }
 .selection-head {
   display: flex;

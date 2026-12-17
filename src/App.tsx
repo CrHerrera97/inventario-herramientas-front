@@ -20,6 +20,7 @@ import {
   Menu,
   PackageCheck,
   Phone,
+  Pencil,
   Plus,
   Search,
   Settings,
@@ -55,7 +56,19 @@ type Asset = {
   status: "Disponible" | "En uso" | "Mantenimiento" | "Retirada";
   photos: AssetPhoto[];
 };
-type Project = { name: string; code: string; status: "Activa" | "Finalizada"; manager: string };
+type Project = {
+  id: string;
+  name: string;
+  status: "Activa" | "Finalizada";
+  responsibleId: string | null;
+};
+type ProjectFormValues = { name: string; responsibleId: string };
+type ApiProject = {
+  id: number | string;
+  nombre: string;
+  activo: boolean;
+  responsable_id: number | string | null;
+};
 type Responsible = {
   id: number;
   name: string;
@@ -64,6 +77,17 @@ type Responsible = {
   phone: string;
   project: string;
   status: "Activo" | "Inactivo";
+};
+type ApiResponsible = {
+  id: number;
+  nombre_completo: string;
+  identificacion: string | null;
+  cargo: string | null;
+  telefono: string | null;
+  correo: string | null;
+  activo: boolean;
+  proyecto_id: number | null;
+  proyecto: string | null;
 };
 type MovementDetails = {
   deliveredBy: string;
@@ -75,6 +99,7 @@ type MovementDetails = {
 type Movement = {
   id: number;
   date: string;
+  occurredAt?: string;
   type:
     | "Entrada a bodega"
     | "Despacho a obra"
@@ -100,6 +125,9 @@ type ApiMovement = {
   id: number;
   type: Movement["type"];
   date: string;
+  toolId: number;
+  tool: string;
+  code: string;
   origin: string;
   destination: string;
   deliveredBy: string;
@@ -160,374 +188,6 @@ type InventoryUnitsResponse = {
   unidades: InventoryUnit[];
 };
 type InventoryCategoryOption = { id: number; name: string };
-
-const projectsSeed: Project[] = [
-  { name: "Arawak", code: "OB-024", status: "Activa", manager: "Carlos Mendoza" },
-  { name: "Mediterrane Royal", code: "OB-031", status: "Activa", manager: "Laura Pérez" },
-  { name: "Obra Norte", code: "OB-038", status: "Activa", manager: "Andrés Ruiz" },
-  { name: "Obra Sur", code: "OB-019", status: "Finalizada", manager: "María Torres" },
-];
-
-const responsibleSeed: Responsible[] = [
-  {
-    id: 1,
-    name: "Juan Pérez",
-    identification: "79.458.210",
-    role: "Jefe de bodega",
-    phone: "310 555 0142",
-    project: "Bodega principal",
-    status: "Activo",
-  },
-  {
-    id: 2,
-    name: "Carlos Rodríguez",
-    identification: "80.913.674",
-    role: "Almacenista",
-    phone: "315 555 0187",
-    project: "Bodega principal",
-    status: "Activo",
-  },
-  {
-    id: 3,
-    name: "Andrés Gómez",
-    identification: "1.023.451.892",
-    role: "Responsable de obra",
-    phone: "300 555 0221",
-    project: "Arawak",
-    status: "Activo",
-  },
-  {
-    id: 4,
-    name: "Pedro Martínez",
-    identification: "98.745.321",
-    role: "Responsable de obra",
-    phone: "311 555 0194",
-    project: "Mediterrane Royal",
-    status: "Activo",
-  },
-  {
-    id: 5,
-    name: "Sofía Herrera",
-    identification: "",
-    role: "Supervisora SST",
-    phone: "320 555 0168",
-    project: "Obra Norte",
-    status: "Inactivo",
-  },
-];
-
-const drillPhotos: AssetPhoto[] = [
-  {
-    id: "photo-general",
-    url: "https://images.unsplash.com/photo-1689935421853-cb23a0bc92e4?crop=entropy&cs=tinysrgb&fit=crop&fm=jpg&q=80&w=900",
-    description: "Vista general de la herramienta y su cable de alimentación.",
-    kind: "General",
-  },
-  {
-    id: "photo-model",
-    url: "https://images.unsplash.com/photo-1518709414768-a88981a4515d?crop=entropy&cs=tinysrgb&fit=crop&fm=jpg&q=80&w=900",
-    description: "Detalle de marca, modelo y estado exterior.",
-    kind: "Identificación",
-  },
-  {
-    id: "photo-chuck",
-    url: "https://images.unsplash.com/photo-1744302448929-1070a016ce66?crop=entropy&cs=tinysrgb&fit=crop&fm=jpg&q=80&w=900",
-    description: "Detalle del mandril y accesorios de sujeción.",
-    kind: "Accesorios",
-  },
-];
-
-const assetSeed: Asset[] = [
-  [
-    "RT-001",
-    "Taladro rotomartillo",
-    "Eléctrica",
-    "Bosch",
-    "GBH 2-26",
-    "12345",
-    "2023-02-14",
-    "Bodega principal",
-    "Disponible",
-  ],
-  [
-    "RT-002",
-    "Taladro rotomartillo",
-    "Eléctrica",
-    "Bosch",
-    "GBH 2-26",
-    "12346",
-    "2023-02-14",
-    "Arawak",
-    "En uso",
-  ],
-  [
-    "RT-003",
-    "Taladro rotomartillo",
-    "Eléctrica",
-    "Makita",
-    "HR2470",
-    "12347",
-    "2023-06-08",
-    "Mediterrane Royal",
-    "En uso",
-  ],
-  [
-    "RT-004",
-    "Taladro rotomartillo",
-    "Eléctrica",
-    "Bosch",
-    "GBH 2-26",
-    "12348",
-    "2024-01-10",
-    "Bodega principal",
-    "Disponible",
-  ],
-  [
-    "RT-005",
-    "Taladro rotomartillo",
-    "Eléctrica",
-    "DeWalt",
-    "D25133K",
-    "12349",
-    "2024-01-10",
-    "Bodega principal",
-    "Disponible",
-  ],
-  [
-    "ET-001",
-    "Escalera Transformer",
-    "Escaleras",
-    "Little Giant",
-    "M17",
-    "LT8812",
-    "2022-09-20",
-    "Arawak",
-    "En uso",
-  ],
-  [
-    "ET-002",
-    "Escalera Transformer",
-    "Escaleras",
-    "Little Giant",
-    "M17",
-    "LT8813",
-    "2022-09-20",
-    "Bodega principal",
-    "Disponible",
-  ],
-  [
-    "ET-003",
-    "Escalera Transformer",
-    "Escaleras",
-    "Werner",
-    "MT-22",
-    "WE2019",
-    "2023-11-02",
-    "Bodega principal",
-    "Disponible",
-  ],
-  [
-    "PU-001",
-    "Pulidora angular",
-    "Eléctrica",
-    "Makita",
-    "GA4530",
-    "MK4011",
-    "2023-03-17",
-    "Bodega principal",
-    "Disponible",
-  ],
-  [
-    "PU-002",
-    "Pulidora angular",
-    "Eléctrica",
-    "Bosch",
-    "GWS 9-125",
-    "BS7721",
-    "2023-03-17",
-    "Obra Norte",
-    "En uso",
-  ],
-  [
-    "PU-003",
-    "Pulidora angular",
-    "Eléctrica",
-    "Makita",
-    "GA4530",
-    "MK4013",
-    "2023-03-17",
-    "Arawak",
-    "En uso",
-  ],
-  [
-    "PU-004",
-    "Pulidora angular",
-    "Eléctrica",
-    "DeWalt",
-    "DWE4120",
-    "DW5524",
-    "2024-02-02",
-    "Arawak",
-    "En uso",
-  ],
-  [
-    "AR-001",
-    "Arnés de seguridad",
-    "Seguridad",
-    "3M",
-    "Protecta",
-    "PR3011",
-    "2024-04-12",
-    "Bodega principal",
-    "Disponible",
-  ],
-  [
-    "AR-002",
-    "Arnés de seguridad",
-    "Seguridad",
-    "3M",
-    "Protecta",
-    "PR3012",
-    "2024-04-12",
-    "Bodega principal",
-    "Disponible",
-  ],
-  [
-    "AR-003",
-    "Arnés de seguridad",
-    "Seguridad",
-    "MSA",
-    "V-FORM",
-    "MS7832",
-    "2024-04-12",
-    "Obra Norte",
-    "En uso",
-  ],
-  [
-    "AR-004",
-    "Arnés de seguridad",
-    "Seguridad",
-    "MSA",
-    "V-FORM",
-    "MS7833",
-    "2024-04-12",
-    "Mediterrane Royal",
-    "En uso",
-  ],
-  [
-    "CO-001",
-    "Cortadora de concreto",
-    "Eléctrica",
-    "Husqvarna",
-    "K 770",
-    "HQ0912",
-    "2022-05-10",
-    "Bodega principal",
-    "Mantenimiento",
-  ],
-  [
-    "GE-001",
-    "Generador eléctrico",
-    "Maquinaria",
-    "Honda",
-    "EU30is",
-    "HN3012",
-    "2021-12-01",
-    "Obra Norte",
-    "En uso",
-  ],
-].map((a) => ({
-  id: a[0],
-  name: a[1],
-  category: a[2],
-  brand: a[3],
-  model: a[4],
-  serial: a[5],
-  acquired: a[6],
-  location: a[7],
-  status: a[8],
-  photos:
-    a[0] === "RT-001"
-      ? drillPhotos
-      : a[0] === "RT-004"
-        ? [
-            {
-              id: "photo-rt004",
-              url: "https://images.unsplash.com/photo-1598726935360-7a5e2464e22d?crop=entropy&cs=tinysrgb&fit=crop&fm=jpg&q=80&w=900",
-              description: "Fotografía general al ingresar a bodega.",
-              kind: "General",
-            },
-          ]
-        : [],
-})) as Asset[];
-
-const movementSeed: Movement[] = [
-  {
-    id: 1,
-    date: "18 Jun 2025 · 09:42",
-    type: "Despacho a obra",
-    assetId: "PU-004",
-    assetName: "Pulidora angular",
-    origin: "Bodega principal",
-    destination: "Arawak",
-    deliveredBy: "Juan Pérez",
-    receivedBy: "Andrés Gómez",
-    observations: "Entrega verificada en obra.",
-    accessoriesVerified: true,
-  },
-  {
-    id: 2,
-    date: "17 Jun 2025 · 16:18",
-    type: "Traslado entre obras",
-    assetId: "AR-004",
-    assetName: "Arnés de seguridad",
-    origin: "Arawak",
-    destination: "Mediterrane Royal",
-    deliveredBy: "Andrés Gómez",
-    receivedBy: "Pedro Martínez",
-    observations: "Traslado autorizado por dirección de obra.",
-    accessoriesVerified: true,
-  },
-  {
-    id: 3,
-    date: "17 Jun 2025 · 11:05",
-    type: "Devolución a bodega",
-    assetId: "ET-002",
-    assetName: "Escalera Transformer",
-    origin: "Obra Norte",
-    destination: "Bodega principal",
-    deliveredBy: "Sofía Herrera",
-    receivedBy: "Carlos Rodríguez",
-    observations: "Unidad recibida sin novedades.",
-    accessoriesVerified: true,
-  },
-  {
-    id: 4,
-    date: "16 Jun 2025 · 14:30",
-    type: "Despacho a obra",
-    assetId: "RT-003",
-    assetName: "Taladro rotomartillo",
-    origin: "Bodega principal",
-    destination: "Mediterrane Royal",
-    deliveredBy: "Carlos Rodríguez",
-    receivedBy: "Pedro Martínez",
-    observations: "",
-    accessoriesVerified: true,
-  },
-  {
-    id: 5,
-    date: "13 Jun 2025 · 08:20",
-    type: "Entrada a bodega",
-    assetId: "AR-002",
-    assetName: "Arnés de seguridad",
-    origin: "Proveedor",
-    destination: "Bodega principal",
-    deliveredBy: "Proveedor externo",
-    receivedBy: "Juan Pérez",
-    observations: "Ingreso inicial al inventario.",
-    accessoriesVerified: true,
-  },
-];
 
 const navItems = [
   { id: "dashboard" as Page, label: "Dashboard", icon: LayoutDashboard },
@@ -618,6 +278,10 @@ function mapApiPhoto(photo: ApiPhoto): AssetPhoto {
   };
 }
 
+function uppercaseToolValue(value: string) {
+  return value.toLocaleUpperCase("es");
+}
+
 async function readOptionalJson<T>(response: Response): Promise<T | undefined> {
   const body = await response.text();
   if (!body.trim()) return undefined;
@@ -629,12 +293,64 @@ async function readOptionalJson<T>(response: Response): Promise<T | undefined> {
   }
 }
 
+function mapApiProject(project: ApiProject): Project {
+  return {
+    id: String(project.id),
+    name: project.nombre,
+    status: project.activo ? "Activa" : "Finalizada",
+    responsibleId:
+      project.responsable_id === null ? null : String(project.responsable_id),
+  };
+}
+
+function mapApiMovement(movement: ApiMovement): Movement {
+  return {
+    id: movement.id,
+    date: movement.date.slice(0, 10),
+    occurredAt: movement.date,
+    type: movement.type,
+    assetId: movement.code,
+    assetName: movement.tool,
+    origin: movement.origin,
+    destination: movement.destination,
+    deliveredBy: movement.deliveredBy,
+    receivedBy: movement.receivedBy,
+    observations: movement.notes ?? "",
+    accessoriesVerified: false,
+  };
+}
+
+function formatMovementTimestamp(value?: string) {
+  if (!value) return "Sin movimientos";
+
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "Fecha no disponible";
+
+  const now = new Date();
+  const time = date.toLocaleTimeString("es-CO", {
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+  if (date.toDateString() === now.toDateString()) return `Hoy, ${time}`;
+
+  const dateLabel = date.toLocaleDateString("es-CO", {
+    day: "2-digit",
+    month: "short",
+    ...(date.getFullYear() !== now.getFullYear() ? { year: "numeric" as const } : {}),
+  });
+  return `${dateLabel.replace(/\.$/, "")}, ${time}`;
+}
+
 export default function App() {
   const [page, setPage] = useState<Page>("dashboard");
-  const [assets, setAssets] = useState(assetSeed);
-  const [projects, setProjects] = useState(projectsSeed);
-  const [responsibles, setResponsibles] = useState(responsibleSeed);
-  const [movements, setMovements] = useState(movementSeed);
+  const [assets, setAssets] = useState<Asset[]>([]);
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [projectsError, setProjectsError] = useState("");
+  const [responsibles, setResponsibles] = useState<Responsible[]>([]);
+  const [movements, setMovements] = useState<Movement[]>([]);
+  const [movementsLoading, setMovementsLoading] = useState(true);
+  const [movementsError, setMovementsError] = useState("");
+  const [movementSaving, setMovementSaving] = useState(false);
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState("Todas");
   const [grouped, setGrouped] = useState<InventoryGroup[]>([]);
@@ -644,6 +360,7 @@ export default function App() {
   const [selectedType, setSelectedType] = useState<InventoryGroup | null>(null);
   const [selectedUnitId, setSelectedUnitId] = useState<number | null>(null);
   const [selectedProject, setSelectedProject] = useState<Project | null>(null);
+  const [editingProject, setEditingProject] = useState<Project | null>(null);
   const [flow, setFlow] = useState<
     "dispatch" | "return" | "transfer" | "newAsset" | "newProject" | null
   >(null);
@@ -652,6 +369,214 @@ export default function App() {
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [toast, setToast] = useState("");
   const [mobileNav, setMobileNav] = useState(false);
+
+  useEffect(() => {
+    const uppercaseInput = (event: Event) => {
+      const target = event.target;
+      if (!(target instanceof HTMLInputElement)) return;
+      if (!target.classList.contains("uppercase-input")) return;
+
+      const uppercaseValue = target.value.toUpperCase();
+      if (target.value === uppercaseValue) return;
+
+      const start = target.selectionStart;
+      const end = target.selectionEnd;
+      target.value = uppercaseValue;
+      if (start !== null && end !== null) {
+        target.setSelectionRange(start, end);
+      }
+    };
+
+    document.addEventListener("input", uppercaseInput, true);
+    return () => document.removeEventListener("input", uppercaseInput, true);
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+
+    const loadMovements = async () => {
+      setMovementsLoading(true);
+      setMovementsError("");
+      try {
+        const response = await fetch("/api/movimientos", {
+          signal: controller.signal,
+          cache: "no-store",
+        });
+        const data = await readOptionalJson<ApiMovementsResponse & { error?: string }>(
+          response,
+        );
+
+        if (!response.ok) {
+          throw new Error(
+            data?.error || `No se pudo cargar el historial (${response.status}).`,
+          );
+        }
+        if (!Array.isArray(data?.movements)) {
+          throw new Error("La respuesta del servidor no contiene el historial de movimientos.");
+        }
+
+        setMovements(data.movements.map(mapApiMovement));
+      } catch (loadError) {
+        if (controller.signal.aborted) return;
+        console.error("Error cargando el historial de movimientos:", loadError);
+        setMovementsError(
+          loadError instanceof Error
+            ? loadError.message
+            : "No se pudo cargar el historial de movimientos.",
+        );
+      } finally {
+        if (!controller.signal.aborted) setMovementsLoading(false);
+      }
+    };
+
+    void loadMovements();
+    return () => controller.abort();
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+
+    const loadResponsibles = async () => {
+      try {
+        const response = await fetch("/api/responsables", {
+          signal: controller.signal,
+          cache: "no-store",
+        });
+        const data = await readOptionalJson<
+          { responsables?: ApiResponsible[]; error?: string }
+        >(response);
+
+        if (!response.ok) {
+          throw new Error(
+            data?.error || `No se pudieron cargar los responsables (${response.status}).`,
+          );
+        }
+        if (!Array.isArray(data?.responsables)) {
+          throw new Error("La respuesta del servidor no contiene la lista de responsables.");
+        }
+
+        setResponsibles(
+          data.responsables.map((person) => ({
+            id: person.id,
+            name: person.nombre_completo,
+            identification: person.identificacion ?? "",
+            role: person.cargo ?? "",
+            phone: person.telefono ?? "",
+            project: person.proyecto ?? "",
+            status: person.activo ? "Activo" : "Inactivo",
+          })),
+        );
+      } catch (loadError) {
+        if (controller.signal.aborted) return;
+        console.error(loadError);
+      }
+    };
+
+    void loadResponsibles();
+    return () => controller.abort();
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+
+    const loadProjects = async () => {
+      setProjectsError("");
+      try {
+        const response = await fetch("/api/proyectos", {
+          signal: controller.signal,
+          cache: "no-store",
+        });
+        const data = await readOptionalJson<{ obras?: ApiProject[]; error?: string }>(
+          response,
+        );
+
+        if (!response.ok) {
+          throw new Error(data?.error || `No se pudieron cargar las obras (${response.status}).`);
+        }
+        if (!Array.isArray(data?.obras)) {
+          throw new Error("La respuesta del servidor no contiene la lista de obras.");
+        }
+
+        setProjects(data.obras.map(mapApiProject));
+      } catch (loadError) {
+        if (controller.signal.aborted) return;
+        console.error("Error cargando obras:", loadError);
+        setProjectsError(
+          loadError instanceof Error ? loadError.message : "No se pudieron cargar las obras.",
+        );
+      }
+    };
+
+    void loadProjects();
+    return () => controller.abort();
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+
+    const loadAssets = async () => {
+      try {
+        const response = await fetch("/api/herramientas", {
+          signal: controller.signal,
+          cache: "no-store",
+        });
+        const data = (await readOptionalJson<
+          | Array<{
+              id: number;
+              codigo_inventario: string;
+              nombre: string;
+              marca: string | null;
+              modelo: string | null;
+              serial: string | null;
+              estado: string;
+              categoria: string | null;
+              ubicacion: string;
+            }>
+          | { error?: string }
+        >(response));
+
+        if (!response.ok) {
+          const errorData =
+            data && !Array.isArray(data) ? data.error : undefined;
+          throw new Error(
+            errorData || `No se pudieron cargar las herramientas (${response.status}).`,
+          );
+        }
+        if (!Array.isArray(data)) {
+          throw new Error("La respuesta del servidor no contiene la lista de herramientas.");
+        }
+
+        setAssets(
+          data.map((unit) => ({
+            id: unit.codigo_inventario,
+            databaseId: unit.id,
+            name: unit.nombre,
+            category: unit.categoria ?? "Sin categoría",
+            brand: unit.marca ?? "Sin marca",
+            model: unit.modelo ?? "Sin modelo",
+            serial: unit.serial ?? "Sin serial",
+            acquired: "",
+            location: unit.ubicacion,
+            status:
+              unit.estado === "disponible"
+                ? "Disponible"
+                : unit.estado === "asignada"
+                  ? "En uso"
+                  : unit.estado === "mantenimiento"
+                    ? "Mantenimiento"
+                    : "Retirada",
+            photos: [],
+          })),
+        );
+      } catch (loadError) {
+        if (controller.signal.aborted) return;
+        console.error("Error cargando herramientas:", loadError);
+      }
+    };
+
+    void loadAssets();
+    return () => controller.abort();
+  }, []);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -745,48 +670,119 @@ export default function App() {
   const toggleAsset = (id: string) =>
     setSelectedIds((ids) => (ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]));
 
-  const confirmMovement = (details: MovementDetails) => {
-    if (!selectedIds.length) return;
+  const confirmMovement = async (details: MovementDetails) => {
+    if (!selectedIds.length || !flow || movementSaving) return;
+
+    const moved = assets.filter((asset) => selectedIds.includes(asset.id));
+    if (moved.some((asset) => asset.databaseId === undefined)) {
+      notify("No se pudo registrar el movimiento: falta el identificador de una herramienta.");
+      return;
+    }
+
     const target = flow === "return" ? "Bodega principal" : destination;
     const origin = flow === "dispatch" ? "Bodega principal" : flowProject;
-    const type: Movement["type"] =
+    const type: "prestamo" | "devolucion" | "traslado" =
       flow === "dispatch"
-        ? "Despacho a obra"
+        ? "prestamo"
         : flow === "return"
-          ? "Devolución a bodega"
-          : "Traslado entre obras";
-    setAssets((current) =>
-      current.map((a) =>
-        selectedIds.includes(a.id)
-          ? {
-              ...a,
-              location: target,
-              status: target === "Bodega principal" ? "Disponible" : "En uso",
-            }
-          : a,
-      ),
-    );
-    const moved = assets.filter((a) => selectedIds.includes(a.id));
-    setMovements((current) => [
-      ...moved.map((a, i) => ({
-        id: Date.now() + i,
-        date: details.movementDate,
-        type,
-        assetId: a.id,
-        assetName: a.name,
-        origin,
-        destination: target,
-        deliveredBy: details.deliveredBy,
-        receivedBy: details.receivedBy,
-        observations: details.observations,
-        accessoriesVerified: details.accessoriesVerified,
-      })),
-      ...current,
-    ]);
-    setFlow(null);
-    notify(
-      `${selectedIds.length} ${selectedIds.length === 1 ? "herramienta actualizada" : "herramientas actualizadas"} correctamente`,
-    );
+          ? "devolucion"
+          : "traslado";
+    const originProject = projects.find((project) => project.name === origin);
+    const destinationProject = projects.find((project) => project.name === target);
+    const deliveredBy = responsibles.find((person) => person.name === details.deliveredBy);
+    const receivedBy = responsibles.find((person) => person.name === details.receivedBy);
+
+    if (
+      (flow !== "dispatch" && !originProject) ||
+      (flow !== "return" && !destinationProject) ||
+      !deliveredBy ||
+      !receivedBy
+    ) {
+      notify("No se pudo registrar el movimiento: revisa la obra y los responsables seleccionados.");
+      return;
+    }
+
+    setMovementSaving(true);
+    const savedIds = new Set<string>();
+    const failures: string[] = [];
+
+    try {
+      for (const asset of moved) {
+        try {
+          const response = await fetch("/api/movimientos", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              herramienta_id: asset.databaseId,
+              tipo: type,
+              proyecto_origen_id:
+                flow === "dispatch" ? null : Number(originProject?.id),
+              proyecto_destino_id:
+                flow === "return" ? null : Number(destinationProject?.id),
+              responsable_origen_id: deliveredBy.id,
+              responsable_destino_id: receivedBy.id,
+              notas: details.observations,
+            }),
+          });
+          const data = await readOptionalJson<{ error?: string }>(response);
+
+          if (!response.ok) {
+            throw new Error(data?.error || `Error del servidor (${response.status}).`);
+          }
+          savedIds.add(asset.id);
+        } catch (error) {
+          failures.push(
+            `${asset.id}: ${error instanceof Error ? error.message : "Error inesperado."}`,
+          );
+        }
+      }
+
+      if (savedIds.size) {
+        setAssets((current) =>
+          current.map((asset) =>
+            savedIds.has(asset.id)
+              ? {
+                  ...asset,
+                  location: target,
+                  status: target === "Bodega principal" ? "Disponible" : "En uso",
+                }
+              : asset,
+          ),
+        );
+      }
+
+      try {
+        const response = await fetch("/api/movimientos", { cache: "no-store" });
+        const data = await readOptionalJson<ApiMovementsResponse & { error?: string }>(
+          response,
+        );
+        if (!response.ok) {
+          throw new Error(data?.error || `Error del servidor (${response.status}).`);
+        }
+        if (!Array.isArray(data?.movements)) {
+          throw new Error("La respuesta del servidor no contiene el historial.");
+        }
+        setMovements(data.movements.map(mapApiMovement));
+        setMovementsError("");
+      } catch (error) {
+        setMovementsError(
+          error instanceof Error ? error.message : "No se pudo actualizar el historial.",
+        );
+      }
+
+      setFlow(null);
+      if (failures.length) {
+        notify(
+          `${savedIds.size} de ${moved.length} movimientos guardados. ${failures.join(" ")}`,
+        );
+      } else {
+        notify(
+          `${savedIds.size} ${savedIds.size === 1 ? "movimiento guardado" : "movimientos guardados"} correctamente`,
+        );
+      }
+    } finally {
+      setMovementSaving(false);
+    }
   };
 
   const currentTitle = navItems.find((n) => n.id === page)?.label;
@@ -799,7 +795,7 @@ export default function App() {
             <ToolCase size={23} strokeWidth={2.2} />
           </div>
           <div>
-            <strong>RH Tools</strong>
+            <strong>RH ELECTRONICS</strong>
             <span>Control de inventario</span>
           </div>
         </div>
@@ -825,7 +821,7 @@ export default function App() {
           <div className="user-card">
             <div className="avatar">JM</div>
             <div>
-              <strong>Javier Martínez</strong>
+              <strong>Christian Herrera</strong>
               <span>Jefe de bodega</span>
             </div>
             <ChevronDown size={15} />
@@ -839,7 +835,7 @@ export default function App() {
             <Menu size={22} />
           </button>
           <div>
-            <p className="eyebrow">RH TOOLS / {currentTitle?.toUpperCase()}</p>
+            <p className="eyebrow">RH ELECTRONICS / {currentTitle?.toUpperCase()}</p>
             <h1>{currentTitle}</h1>
           </div>
           <div className="header-actions">
@@ -889,6 +885,7 @@ export default function App() {
           )}
           {page === "inventory" && selectedType && selectedUnitId !== null && (
             <InventoryUnitDetail
+              key={selectedUnitId}
               unitId={selectedUnitId}
               onBack={() => setSelectedUnitId(null)}
               notify={notify}
@@ -901,22 +898,56 @@ export default function App() {
             <ProjectsPage
               projects={projects}
               assets={assets}
+              responsibles={responsibles}
+              error={projectsError}
               onSelect={setSelectedProject}
-              onNew={() => openFlow("newProject")}
-              onToggle={(name) =>
-                setProjects((list) =>
-                  list.map((p) =>
-                    p.name === name
-                      ? { ...p, status: p.status === "Activa" ? "Finalizada" : "Activa" }
-                      : p,
-                  ),
-                )
-              }
+              onNew={() => {
+                setEditingProject(null);
+                openFlow("newProject");
+              }}
+              onEdit={(project) => {
+                setEditingProject(project);
+                openFlow("newProject");
+              }}
+              onToggle={async (project) => {
+                const activo = project.status !== "Activa";
+                try {
+                  const response = await fetch(`/api/proyectos/${project.id}/estado`, {
+                    method: "PATCH",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ activo }),
+                  });
+                  const data = await readOptionalJson<{ obra?: ApiProject; error?: string }>(
+                    response,
+                  );
+                  if (!response.ok) {
+                    throw new Error(
+                      data?.error || `No se pudo actualizar la obra (${response.status}).`,
+                    );
+                  }
+                  if (!data?.obra) {
+                    throw new Error("La respuesta del servidor no contiene la obra actualizada.");
+                  }
+
+                  const updated = mapApiProject(data.obra);
+                  setProjects((list) =>
+                    list.map((item) => (item.id === updated.id ? updated : item)),
+                  );
+                  notify(activo ? "Obra activada" : "Obra finalizada");
+                } catch (error) {
+                  console.error("Error cambiando el estado de la obra:", error);
+                  notify(error instanceof Error ? error.message : "No se pudo actualizar la obra.");
+                }
+              }}
             />
           )}
           {page === "projects" && selectedProject && (
             <ProjectDetail
-              project={projects.find((p) => p.name === selectedProject.name) || selectedProject}
+              project={projects.find((p) => p.id === selectedProject.id) || selectedProject}
+              responsibleName={
+                responsibles.find((person) => String(person.id) === selectedProject.responsibleId)
+                  ?.name ?? "Sin responsable"
+              }
               assets={assets.filter((a) => a.location === selectedProject.name)}
               movements={movements.filter(
                 (m) => m.origin === selectedProject.name || m.destination === selectedProject.name,
@@ -927,7 +958,13 @@ export default function App() {
             />
           )}
           {page === "movements" && (
-            <MovementsPage movements={movements} search={search} setSearch={setSearch} />
+            <MovementsPage
+              movements={movements}
+              loading={movementsLoading}
+              error={movementsError}
+              search={search}
+              setSearch={setSearch}
+            />
           )}
           {page === "responsibles" && (
             <ResponsiblesPage
@@ -951,7 +988,10 @@ export default function App() {
           responsibles={responsibles.filter((person) => person.status === "Activo")}
           selectedIds={selectedIds}
           toggle={toggleAsset}
-          onClose={() => setFlow(null)}
+          saving={movementSaving}
+          onClose={() => {
+            if (!movementSaving) setFlow(null);
+          }}
           onConfirm={confirmMovement}
         />
       )}
@@ -965,12 +1005,12 @@ export default function App() {
               method: "POST",
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({
-                codigo_inventario: asset.id,
-                nombre: asset.name,
+                codigo_inventario: uppercaseToolValue(asset.id),
+                nombre: uppercaseToolValue(asset.name),
                 categoria_id: categoryId,
-                marca: asset.brand,
-                modelo: asset.model,
-                numero_serie: asset.serial,
+                marca: uppercaseToolValue(asset.brand),
+                modelo: uppercaseToolValue(asset.model),
+                numero_serie: uppercaseToolValue(asset.serial),
                 fecha_adquisicion: asset.acquired,
                 estado: "disponible",
               }),
@@ -984,22 +1024,6 @@ export default function App() {
             }
 
             setAssets((list) => [...list, asset]);
-            setMovements((list) => [
-              {
-                id: Date.now(),
-                date: "Ahora",
-                type: "Entrada a bodega",
-                assetId: asset.id,
-                assetName: asset.name,
-                origin: "Proveedor",
-                destination: "Bodega principal",
-                deliveredBy: "Proveedor externo",
-                receivedBy: "Juan Pérez",
-                observations: "Ingreso inicial al inventario.",
-                accessoriesVerified: true,
-              },
-              ...list,
-            ]);
             setInventoryRefresh((value) => value + 1);
             setFlow(null);
             notify("Herramienta registrada correctamente");
@@ -1008,11 +1032,76 @@ export default function App() {
       )}
       {flow === "newProject" && (
         <NewProjectModal
+          key={editingProject?.id ?? "new"}
           onClose={() => setFlow(null)}
-          onSave={(project) => {
-            setProjects((list) => [...list, project]);
+          responsibles={responsibles}
+          project={editingProject}
+          onSave={async (values) => {
+            const response = await fetch(
+              editingProject ? `/api/proyectos/${editingProject.id}` : "/api/proyectos/crear",
+              {
+                method: editingProject ? "PUT" : "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                  nombre: values.name,
+                  activo: editingProject ? editingProject.status === "Activa" : true,
+                  responsable_id: Number(values.responsibleId),
+                }),
+              },
+            );
+            const data = await readOptionalJson<{ obra?: ApiProject; error?: string }>(
+              response,
+            );
+            if (!response.ok) {
+              throw new Error(
+                data?.error ||
+                  `No se pudo ${editingProject ? "actualizar" : "registrar"} la obra (${response.status}).`,
+              );
+            }
+            if (!data?.obra) {
+              throw new Error("La respuesta del servidor no contiene la obra guardada.");
+            }
+
+            const project = mapApiProject(data.obra);
+            if (editingProject) {
+              const previousName = editingProject.name;
+              setProjects((list) =>
+                list.map((current) => (current.id === editingProject.id ? project : current)),
+              );
+              if (previousName !== project.name) {
+                setResponsibles((list) =>
+                  list.map((person) =>
+                    person.project === previousName
+                      ? { ...person, project: project.name }
+                      : person,
+                  ),
+                );
+                setAssets((list) =>
+                  list.map((asset) =>
+                    asset.location === previousName
+                      ? { ...asset, location: project.name }
+                      : asset,
+                  ),
+                );
+                setMovements((list) =>
+                  list.map((movement) => ({
+                    ...movement,
+                    origin:
+                      movement.origin === previousName ? project.name : movement.origin,
+                    destination:
+                      movement.destination === previousName
+                        ? project.name
+                        : movement.destination,
+                  })),
+                );
+              }
+            } else {
+              setProjects((list) => [...list, project]);
+            }
+            setProjectsError("");
+            setEditingProject(null);
             setFlow(null);
-            notify("Obra creada correctamente");
+            notify(editingProject ? "Obra actualizada correctamente" : "Obra creada correctamente");
           }}
         />
       )}
@@ -1076,7 +1165,7 @@ function Dashboard({
     <>
       <div className="welcome-row">
         <div>
-          <h2>Buenos días, Javier</h2>
+          <h2>Buenos días, Christian</h2>
           <p>Este es el estado general del inventario al día de hoy.</p>
         </div>
         <Button onClick={onDispatch}>
@@ -1238,6 +1327,8 @@ function Inventory({
           <label className="search">
             <Search size={18} />
             <input
+              className="uppercase-input"
+              autoComplete="off"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Buscar por nombre..."
@@ -1356,6 +1447,9 @@ function InventoryUnits({
   const [error, setError] = useState("");
   const [retry, setRetry] = useState(0);
   const [unitToComplete, setUnitToComplete] = useState<InventoryUnit | null>(null);
+  const [unitToDelete, setUnitToDelete] = useState<InventoryUnit | null>(null);
+  const [deleteError, setDeleteError] = useState("");
+  const [deletingUnit, setDeletingUnit] = useState(false);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -1401,6 +1495,38 @@ function InventoryUnits({
     return () => controller.abort();
   }, [group.name, group.category, group.categoryId, refreshKey, retry]);
 
+  const confirmDelete = async () => {
+    if (!unitToDelete || deletingUnit) return;
+
+    setDeletingUnit(true);
+    setDeleteError("");
+    try {
+      const response = await fetch(`/api/herramientas/${unitToDelete.id}/borrar`, {
+        method: "DELETE",
+      });
+
+      if (!response.ok) {
+        const data = await readOptionalJson<{ error?: string }>(response);
+        throw new Error(
+          data?.error || `No se pudo eliminar la herramienta (${response.status}).`,
+        );
+      }
+
+      setUnits((current) => current.filter((unit) => unit.id !== unitToDelete.id));
+      setUnitToDelete(null);
+      onRefresh();
+      notify("Herramienta eliminada correctamente");
+    } catch (deleteError) {
+      setDeleteError(
+        deleteError instanceof Error
+          ? deleteError.message
+          : "No se pudo eliminar la herramienta.",
+      );
+    } finally {
+      setDeletingUnit(false);
+    }
+  };
+
   return (
     <>
       <button className="back-link" onClick={onBack}>
@@ -1413,9 +1539,14 @@ function InventoryUnits({
             {group.category} · {units.length} {units.length === 1 ? "unidad" : "unidades"}
           </p>
         </div>
-        <Button variant="secondary" onClick={onAdd}>
-          <Plus size={17} /> Agregar unidad
-        </Button>
+        <div className="inventory-unit-buttons">
+          <Button variant="secondary" onClick={onAdd}>
+            <Plus size={17} /> Agregar nueva herramienta
+          </Button>
+          <Button variant="secondary" onClick={onAdd}>
+            <Plus size={17} /> Agregar unidad
+          </Button>
+        </div>
       </div>
       <section className="panel">
         <div className="table-wrap">
@@ -1481,18 +1612,41 @@ function InventoryUnits({
                         <Badge tone={tone}>{unit.estado}</Badge>
                       </td>
                       <td>
-                        <button
-                          className="row-action"
-                          type="button"
-                          onClick={(event) => {
-                            event.stopPropagation();
-                            if (unit.tiene_hoja_vida) onSelect(unit.id);
-                            else setUnitToComplete(unit);
-                          }}
-                        >
-                          {unit.tiene_hoja_vida ? "Hoja de vida" : "Agregar hoja de vida"}
-                          <ChevronRight size={15} />
-                        </button>
+                        <div className="unit-row-actions">
+                          <button
+                            className="row-action"
+                            type="button"
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              if (unit.tiene_hoja_vida) onSelect(unit.id);
+                              else setUnitToComplete(unit);
+                            }}
+                          >
+                            {unit.tiene_hoja_vida ? "Hoja de vida" : "Agregar hoja de vida"}
+                            <ChevronRight size={15} />
+                          </button>
+                          <button
+                            className="row-action"
+                            type="button"
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              setUnitToComplete(unit);
+                            }}
+                          >
+                            <Pencil size={14} /> Editar
+                          </button>
+                          <button
+                            className="row-action row-delete"
+                            type="button"
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              setDeleteError("");
+                              setUnitToDelete(unit);
+                            }}
+                          >
+                            <Trash2 size={14} /> Eliminar
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   );
@@ -1524,10 +1678,60 @@ function InventoryUnits({
             }
 
             setUnitToComplete(null);
+            setUnits((current) =>
+              current.map((unit) =>
+                unit.id === unitToComplete.id
+                  ? {
+                      ...unit,
+                      marca: details.marca,
+                      modelo: details.modelo,
+                      serial: details.numero_serie,
+                      fecha_adquisicion: details.fecha_adquisicion,
+                      tiene_hoja_vida: true,
+                    }
+                  : unit,
+              ),
+            );
             onRefresh();
             notify("Hoja de vida guardada correctamente");
           }}
         />
+      )}
+      {unitToDelete && (
+        <Modal
+          title="Eliminar herramienta"
+          subtitle={`Confirma la eliminación de ${unitToDelete.codigo}.`}
+          onClose={() => {
+            if (!deletingUnit) setUnitToDelete(null);
+          }}
+        >
+          <div className="modal-body delete-confirmation">
+            <p>
+              ¿Seguro que deseas eliminar la herramienta <strong>{unitToDelete.codigo}</strong>?
+            </p>
+            <p>Esta acción no se puede deshacer.</p>
+            {deleteError && (
+              <p className="form-error" role="alert">
+                {deleteError}
+              </p>
+            )}
+          </div>
+          <div className="modal-foot">
+            <div>La unidad se quitará del inventario.</div>
+            <span>
+              <Button
+                variant="ghost"
+                disabled={deletingUnit}
+                onClick={() => setUnitToDelete(null)}
+              >
+                Cancelar
+              </Button>
+              <Button variant="danger" disabled={deletingUnit} onClick={() => void confirmDelete()}>
+                <Trash2 size={15} /> {deletingUnit ? "Eliminando..." : "Eliminar"}
+              </Button>
+            </span>
+          </div>
+        </Modal>
       )}
     </>
   );
@@ -1549,9 +1753,9 @@ function AssetSheetModal({
     event.preventDefault();
     const form = new FormData(event.currentTarget);
     const details: AssetSheetInput = {
-      marca: String(form.get("brand")),
-      modelo: String(form.get("model")),
-      numero_serie: String(form.get("serial")),
+      marca: uppercaseToolValue(String(form.get("brand"))),
+      modelo: uppercaseToolValue(String(form.get("model"))),
+      numero_serie: uppercaseToolValue(String(form.get("serial"))),
       fecha_adquisicion: String(form.get("date")),
     };
 
@@ -1572,23 +1776,44 @@ function AssetSheetModal({
 
   return (
     <Modal
-      title="Agregar hoja de vida"
-      subtitle={`${unit.codigo} · Completa los datos de identificación y compra.`}
+      title={unit.tiene_hoja_vida ? "Editar información" : "Agregar hoja de vida"}
+      subtitle={`${unit.codigo} · ${unit.tiene_hoja_vida ? "Actualiza los datos de identificación y compra." : "Completa los datos de identificación y compra."}`}
       onClose={onClose}
     >
       <form onSubmit={submit}>
         <div className="modal-body form-grid">
           <div className="form-group">
             <label>Marca</label>
-            <input name="brand" required defaultValue={unit.marca ?? ""} />
+            <input
+              className="uppercase-input"
+              name="brand"
+              required
+              autoCapitalize="characters"
+              autoComplete="off"
+              defaultValue={unit.marca ?? ""}
+            />
           </div>
           <div className="form-group">
             <label>Modelo</label>
-            <input name="model" required defaultValue={unit.modelo ?? ""} />
+            <input
+              className="uppercase-input"
+              name="model"
+              required
+              autoCapitalize="characters"
+              autoComplete="off"
+              defaultValue={unit.modelo ?? ""}
+            />
           </div>
           <div className="form-group">
             <label>Número de serie</label>
-            <input name="serial" required defaultValue={unit.serial ?? ""} />
+            <input
+              className="uppercase-input"
+              name="serial"
+              required
+              autoCapitalize="characters"
+              autoComplete="off"
+              defaultValue={unit.serial ?? ""}
+            />
           </div>
           <div className="form-group">
             <label>Fecha de adquisición</label>
@@ -1596,6 +1821,7 @@ function AssetSheetModal({
               name="date"
               type="date"
               required
+              autoComplete="off"
               defaultValue={unit.fecha_adquisicion?.slice(0, 10) ?? ""}
             />
           </div>
@@ -1637,14 +1863,17 @@ function InventoryUnitDetail({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [retry, setRetry] = useState(0);
+  const [editingAsset, setEditingAsset] = useState(false);
 
   useEffect(() => {
+    setAsset(null);
+    setMovements([]);
+    setLoading(true);
+    setError("");
+
     const controller = new AbortController();
 
     const loadDetail = async () => {
-      setLoading(true);
-      setError("");
-
       try {
         const options = { signal: controller.signal, cache: "no-store" as const };
         const [detailResponse, movementsResponse, photosResponse] = await Promise.all([
@@ -1763,7 +1992,7 @@ function InventoryUnitDetail({
         throw new Error("El servidor no devolvió la galería actualizada después de guardar la foto.");
       }
 
-      const existingIds = new Set(asset.photos.map((photo) => photo.id));
+      const existingIds = new Set((asset?.photos ?? []).map((photo) => photo.id));
       const refreshedPhotos = photosData.photos.map(mapApiPhoto);
       const savedPhoto = refreshedPhotos.find((photo) => !existingIds.has(photo.id));
       if (!savedPhoto) {
@@ -1842,16 +2071,64 @@ function InventoryUnitDetail({
   }
 
   return (
-    <AssetDetail
-      asset={asset}
-      movements={movements}
-      onBack={onBack}
-      onUpdate={setAsset}
-      notify={notify}
-      onAddPhoto={addPhoto}
-      onReplacePhoto={replacePhoto}
-      onRemovePhoto={deletePhoto}
-    />
+    <>
+      <AssetDetail
+        asset={asset}
+        movements={movements}
+        onBack={onBack}
+        onUpdate={setAsset}
+        onEdit={() => setEditingAsset(true)}
+        notify={notify}
+        onAddPhoto={addPhoto}
+        onReplacePhoto={replacePhoto}
+        onRemovePhoto={deletePhoto}
+      />
+      {editingAsset && (
+        <AssetSheetModal
+          unit={{
+            id: asset.databaseId ?? unitId,
+            codigo: asset.id,
+            marca: asset.brand || null,
+            modelo: asset.model || null,
+            serial: asset.serial || null,
+            fecha_adquisicion: asset.acquired || null,
+            ubicacion_actual: asset.location,
+            estado: asset.status,
+            tiene_hoja_vida: true,
+          }}
+          onClose={() => setEditingAsset(false)}
+          onSave={async (details) => {
+            const response = await fetch(`/api/herramientas/${unitId}/hoja-vida`, {
+              method: "PUT",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify(details),
+            });
+
+            if (!response.ok) {
+              const data = await readOptionalJson<{ error?: string }>(response);
+              throw new Error(
+                data?.error ||
+                  `No se pudo actualizar la información (${response.status}).`,
+              );
+            }
+
+            setAsset((current) =>
+              current
+                ? {
+                    ...current,
+                    brand: details.marca,
+                    model: details.modelo,
+                    serial: details.numero_serie,
+                    acquired: details.fecha_adquisicion,
+                  }
+                : current,
+            );
+            setEditingAsset(false);
+            notify("Información actualizada correctamente");
+          }}
+        />
+      )}
+    </>
   );
 }
 
@@ -1954,6 +2231,7 @@ function AssetDetail({
   movements,
   onBack,
   onUpdate,
+  onEdit,
   notify,
   onAddPhoto,
   onReplacePhoto,
@@ -1963,6 +2241,7 @@ function AssetDetail({
   movements: Movement[];
   onBack: () => void;
   onUpdate: (asset: Asset) => void;
+  onEdit: () => void;
   notify: (message: string) => void;
   onAddPhoto: (upload: PhotoUpload) => Promise<AssetPhoto>;
   onReplacePhoto: (photoId: string, file: File) => Promise<AssetPhoto>;
@@ -1970,6 +2249,8 @@ function AssetDetail({
 }) {
   const [photoModal, setPhotoModal] = useState<"general" | "novelty" | null>(null);
   const [lightbox, setLightbox] = useState<AssetPhoto | null>(null);
+  const [photoToDelete, setPhotoToDelete] = useState<AssetPhoto | null>(null);
+  const [deletingPhoto, setDeletingPhoto] = useState(false);
   const [photoError, setPhotoError] = useState("");
 
   const addPhoto = async (upload: PhotoUpload) => {
@@ -1994,9 +2275,20 @@ function AssetDetail({
       await onRemovePhoto(id);
       onUpdate({ ...asset, photos: asset.photos.filter((photo) => photo.id !== id) });
       notify("Fotografía eliminada");
+      return true;
     } catch (error) {
       setPhotoError(error instanceof Error ? error.message : "No se pudo eliminar la foto.");
+      return false;
     }
+  };
+
+  const confirmRemovePhoto = async () => {
+    if (!photoToDelete || deletingPhoto) return;
+
+    setDeletingPhoto(true);
+    const deleted = await removePhoto(photoToDelete.id);
+    setDeletingPhoto(false);
+    if (deleted) setPhotoToDelete(null);
   };
 
   const replacePhoto = async (id: string, file?: File) => {
@@ -2049,7 +2341,9 @@ function AssetDetail({
             {asset.status}
           </Badge>
         </div>
-        <Button variant="secondary">Editar información</Button>
+        <Button variant="secondary" onClick={onEdit}>
+          <Pencil size={15} /> Editar información
+        </Button>
       </div>
       <div className="detail-grid">
         <section className="panel detail-card">
@@ -2155,7 +2449,14 @@ function AssetDetail({
                       />
                       <Upload size={14} /> Reemplazar
                     </label>
-                    <button className="photo-action danger" onClick={() => removePhoto(photo.id)}>
+                    <button
+                      className="photo-action danger"
+                      type="button"
+                      onClick={() => {
+                        setPhotoError("");
+                        setPhotoToDelete(photo);
+                      }}
+                    >
                       <Trash2 size={14} /> Eliminar
                     </button>
                   </div>
@@ -2180,6 +2481,46 @@ function AssetDetail({
           onSave={addPhoto}
         />
       )}
+      {photoToDelete && (
+        <Modal
+          title="Eliminar fotografía"
+          subtitle="Confirma si deseas quitar esta foto de la hoja de vida."
+          onClose={() => {
+            if (!deletingPhoto) setPhotoToDelete(null);
+          }}
+        >
+          <div className="modal-body delete-confirmation">
+            <p>
+              ¿Seguro que deseas eliminar <strong>{photoToDelete.description}</strong>?
+            </p>
+            <p>Esta acción no se puede deshacer.</p>
+            {photoError && (
+              <p className="form-error" role="alert">
+                {photoError}
+              </p>
+            )}
+          </div>
+          <div className="modal-foot">
+            <div>La fotografía se quitará de la galería.</div>
+            <span>
+              <Button
+                variant="ghost"
+                disabled={deletingPhoto}
+                onClick={() => setPhotoToDelete(null)}
+              >
+                Cancelar
+              </Button>
+              <Button
+                variant="danger"
+                disabled={deletingPhoto}
+                onClick={() => void confirmRemovePhoto()}
+              >
+                <Trash2 size={15} /> {deletingPhoto ? "Eliminando..." : "Eliminar fotografía"}
+              </Button>
+            </span>
+          </div>
+        </Modal>
+      )}
       {lightbox && (
         <div
           className="lightbox"
@@ -2202,7 +2543,9 @@ function AssetDetail({
 }
 
 function DispatchPage({ movements, onNew }: { movements: Movement[]; onNew: () => void }) {
-  const dispatches = movements.filter((m) => m.type === "Despacho a obra");
+  const dispatches = movements.filter(
+    (movement) => movement.type === "Despacho a obra" || movement.type === "Préstamo",
+  );
   return (
     <>
       <div className="page-intro">
@@ -2233,7 +2576,7 @@ function DispatchPage({ movements, onNew }: { movements: Movement[]; onNew: () =
           <CircleGauge size={20} />
           <span>
             <small>Último movimiento</small>
-            <strong>Hoy, 09:42</strong>
+            <strong>{formatMovementTimestamp(dispatches[0]?.occurredAt)}</strong>
           </span>
         </div>
       </div>
@@ -2285,15 +2628,21 @@ function DispatchPage({ movements, onNew }: { movements: Movement[]; onNew: () =
 function ProjectsPage({
   projects,
   assets,
+  responsibles,
+  error,
   onSelect,
   onNew,
+  onEdit,
   onToggle,
 }: {
   projects: Project[];
   assets: Asset[];
+  responsibles: Responsible[];
+  error: string;
   onSelect: (p: Project) => void;
   onNew: () => void;
-  onToggle: (name: string) => void;
+  onEdit: (p: Project) => void;
+  onToggle: (p: Project) => void | Promise<void>;
 }) {
   return (
     <>
@@ -2306,21 +2655,37 @@ function ProjectsPage({
           <Plus size={17} /> Nueva obra
         </Button>
       </div>
+      {error && (
+        <section className="panel">
+          <p className="form-error" role="alert">
+            {error}
+          </p>
+        </section>
+      )}
+      {!error && projects.length === 0 && (
+        <section className="panel">
+          <div className="empty compact">
+            <p>No hay obras registradas todavía.</p>
+          </div>
+        </section>
+      )}
       <div className="project-grid">
         {projects.map((p) => {
           const count = assets.filter((a) => a.location === p.name).length;
+          const responsibleName =
+            responsibles.find((person) => String(person.id) === p.responsibleId)?.name ??
+            "Sin responsable";
           return (
-            <article className="project-card panel" key={p.name}>
+            <article className="project-card panel" key={p.id}>
               <div className="project-top">
                 <div className="project-icon">
                   <Building2 size={22} />
                 </div>
                 <Badge tone={p.status === "Activa" ? "green" : "gray"}>{p.status}</Badge>
               </div>
-              <span className="project-code">{p.code}</span>
               <h3>{p.name}</h3>
               <p>
-                <UserRound size={14} /> {p.manager}
+                <UserRound size={14} /> {responsibleName}
               </p>
               <div className="project-stock">
                 <span>
@@ -2332,7 +2697,10 @@ function ProjectsPage({
                 <button onClick={() => onSelect(p)}>
                   Ver inventario <ChevronRight size={15} />
                 </button>
-                <button onClick={() => onToggle(p.name)}>
+                <button onClick={() => onEdit(p)}>
+                  <Pencil size={14} /> Editar
+                </button>
+                <button onClick={() => void onToggle(p)}>
                   {p.status === "Activa" ? "Finalizar" : "Activar"}
                 </button>
               </div>
@@ -2346,6 +2714,7 @@ function ProjectsPage({
 
 function ProjectDetail({
   project,
+  responsibleName,
   assets,
   movements,
   onBack,
@@ -2353,6 +2722,7 @@ function ProjectDetail({
   onTransfer,
 }: {
   project: Project;
+  responsibleName: string;
   assets: Asset[];
   movements: Movement[];
   onBack: () => void;
@@ -2370,10 +2740,9 @@ function ProjectDetail({
       </button>
       <div className="project-detail-head">
         <div>
-          <span className="project-code">{project.code}</span>
           <h2>{project.name}</h2>
           <p>
-            {project.manager} ·{" "}
+            {responsibleName} ·{" "}
             <Badge tone={project.status === "Activa" ? "green" : "gray"}>{project.status}</Badge>
           </p>
         </div>
@@ -2465,7 +2834,47 @@ function ResponsiblesPage({
       .includes(query.toLowerCase()),
   );
 
-  const save = (person: Responsible) => {
+  const save = async (person: Responsible) => {
+    const editingExisting = editing !== "new";
+    const response = await fetch(
+      editingExisting ? `/api/responsables/${person.id}` : "/api/responsables/crear",
+      {
+        method: editingExisting ? "PUT" : "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          nombre_completo: person.name,
+          identificacion: person.identification,
+          cargo: person.role,
+          telefono: person.phone,
+          proyecto: person.project,
+          activo: person.status === "Activo",
+        }),
+      },
+    );
+    const data = await readOptionalJson<
+      { responsable?: ApiResponsible; error?: string }
+    >(response);
+
+    if (!response.ok) {
+      throw new Error(
+        data?.error ||
+          `No se pudo ${editingExisting ? "actualizar" : "registrar"} el responsable (${response.status}).`,
+      );
+    }
+
+    const saved = data?.responsable;
+    if (saved) {
+      person = {
+        id: saved.id,
+        name: person.name,
+        identification: person.identification,
+        role: person.role,
+        phone: person.phone,
+        project: person.project,
+        status: person.status,
+      };
+    }
+
     onChange((current) => {
       const exists = current.some((item) => item.id === person.id);
       return exists
@@ -2473,7 +2882,7 @@ function ResponsiblesPage({
         : [...current, person];
     });
     setEditing(null);
-    notify(editing === "new" ? "Responsable registrado correctamente" : "Información actualizada");
+    notify(editingExisting ? "Información actualizada" : "Responsable registrado correctamente");
   };
 
   return (
@@ -2512,6 +2921,8 @@ function ResponsiblesPage({
           <label className="search">
             <Search size={18} />
             <input
+              className="uppercase-input"
+              autoComplete="off"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Buscar por nombre, cargo o identificación..."
@@ -2549,22 +2960,39 @@ function ResponsiblesPage({
                   <td>{person.project || "Sin asignar"}</td>
                   <td>
                     <button
-                      onClick={() => {
-                        onChange((current) =>
-                          current.map((item) =>
-                            item.id === person.id
-                              ? {
-                                  ...item,
-                                  status: item.status === "Activo" ? "Inactivo" : "Activo",
-                                }
-                              : item,
-                          ),
-                        );
-                        notify(
-                          person.status === "Activo"
-                            ? "Responsable desactivado"
-                            : "Responsable activado",
-                        );
+                      onClick={async () => {
+                        const activo = person.status !== "Activo";
+                        try {
+                          const response = await fetch(
+                            `/api/responsables/${person.id}/estado`,
+                            {
+                              method: "PATCH",
+                              headers: { "Content-Type": "application/json" },
+                              body: JSON.stringify({ activo }),
+                            },
+                          );
+                          const data = await readOptionalJson<{ error?: string }>(response);
+                          if (!response.ok) {
+                            throw new Error(
+                              data?.error ||
+                                `No se pudo cambiar el estado (${response.status}).`,
+                            );
+                          }
+                          onChange((current) =>
+                            current.map((item) =>
+                              item.id === person.id
+                                ? { ...item, status: activo ? "Activo" : "Inactivo" }
+                                : item,
+                            ),
+                          );
+                          notify(activo ? "Responsable activado" : "Responsable desactivado");
+                        } catch (statusError) {
+                          notify(
+                            statusError instanceof Error
+                              ? statusError.message
+                              : "No se pudo cambiar el estado.",
+                          );
+                        }
                       }}
                     >
                       <Badge tone={person.status === "Activo" ? "green" : "gray"}>
@@ -2619,12 +3047,15 @@ function ResponsibleFormModal({
   responsible: Responsible | null;
   projects: Project[];
   onClose: () => void;
-  onSave: (person: Responsible) => void;
+  onSave: (person: Responsible) => Promise<void>;
 }) {
-  const submit = (event: React.FormEvent<HTMLFormElement>) => {
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+
+  const submit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
-    onSave({
+    const person: Responsible = {
       id: responsible?.id || Date.now(),
       name: String(form.get("name")),
       identification: String(form.get("identification")),
@@ -2632,7 +3063,21 @@ function ResponsibleFormModal({
       phone: String(form.get("phone")),
       project: String(form.get("project")),
       status: (String(form.get("status")) || "Activo") as Responsible["status"],
-    });
+    };
+
+    setSaving(true);
+    setError("");
+    try {
+      await onSave(person);
+    } catch (saveError) {
+      setError(
+        saveError instanceof Error
+          ? saveError.message
+          : "No se pudo guardar el responsable.",
+      );
+    } finally {
+      setSaving(false);
+    }
   };
   return (
     <Modal
@@ -2645,32 +3090,44 @@ function ResponsibleFormModal({
           <div className="form-group full">
             <label>Nombre completo *</label>
             <input
+              className="uppercase-input"
               name="name"
               defaultValue={responsible?.name}
               required
+              autoComplete="off"
               placeholder="Nombre y apellido"
             />
           </div>
           <div className="form-group">
             <label>Número de identificación</label>
             <input
+              className="uppercase-input"
               name="identification"
               defaultValue={responsible?.identification}
+              autoComplete="off"
               placeholder="Opcional"
             />
           </div>
           <div className="form-group">
             <label>Cargo *</label>
             <input
+              className="uppercase-input"
               name="role"
               defaultValue={responsible?.role}
               required
+              autoComplete="off"
               placeholder="Ej. Almacenista"
             />
           </div>
           <div className="form-group">
             <label>Teléfono</label>
-            <input name="phone" defaultValue={responsible?.phone} placeholder="Opcional" />
+            <input
+              className="uppercase-input"
+              name="phone"
+              defaultValue={responsible?.phone}
+              autoComplete="off"
+              placeholder="Opcional"
+            />
           </div>
           <div className="form-group">
             <label>Obra asignada</label>
@@ -2678,7 +3135,7 @@ function ResponsibleFormModal({
               <option value="">Sin asignar</option>
               <option>Bodega principal</option>
               {projects.map((project) => (
-                <option key={project.code}>{project.name}</option>
+                <option key={project.id}>{project.name}</option>
               ))}
             </select>
           </div>
@@ -2689,6 +3146,11 @@ function ResponsibleFormModal({
               <option>Inactivo</option>
             </select>
           </div>
+          {error && (
+            <p className="form-error full" role="alert">
+              {error}
+            </p>
+          )}
         </div>
         <div className="modal-foot">
           <div>
@@ -2698,7 +3160,9 @@ function ResponsibleFormModal({
             <Button variant="ghost" onClick={onClose}>
               Cancelar
             </Button>
-            <Button type="submit">Guardar responsable</Button>
+            <Button type="submit" disabled={saving}>
+              {saving ? "Guardando..." : "Guardar responsable"}
+            </Button>
           </span>
         </div>
       </form>
@@ -2771,10 +3235,14 @@ function ResponsibleDetailModal({
 
 function MovementsPage({
   movements,
+  loading,
+  error,
   search,
   setSearch,
 }: {
   movements: Movement[];
+  loading: boolean;
+  error: string;
   search: string;
   setSearch: (v: string) => void;
 }) {
@@ -2802,6 +3270,8 @@ function MovementsPage({
           <label className="search">
             <Search size={18} />
             <input
+              className="uppercase-input"
+              autoComplete="off"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Buscar herramienta, código, obra o responsable..."
@@ -2811,10 +3281,11 @@ function MovementsPage({
             <SlidersHorizontal size={16} />
             <select value={type} onChange={(e) => setType(e.target.value)}>
               <option>Todos</option>
-              <option>Entrada a bodega</option>
-              <option>Despacho a obra</option>
-              <option>Devolución a bodega</option>
-              <option>Traslado entre obras</option>
+              <option>Préstamo</option>
+              <option>Devolución</option>
+              <option>Traslado</option>
+              <option>Mantenimiento</option>
+              <option>Cambio de estado</option>
             </select>
           </label>
           <label className="select-control">
@@ -2840,6 +3311,21 @@ function MovementsPage({
               </tr>
             </thead>
             <tbody>
+              {error && (
+                <tr>
+                  <td colSpan={7} role="alert">{error}</td>
+                </tr>
+              )}
+              {loading && (
+                <tr>
+                  <td colSpan={7}>Cargando historial...</td>
+                </tr>
+              )}
+              {!loading && !error && !filtered.length && (
+                <tr>
+                  <td colSpan={7}>No hay movimientos que coincidan con los filtros.</td>
+                </tr>
+              )}
               {filtered.map((m) => (
                 <tr key={m.id}>
                   <td>{m.date}</td>
@@ -2885,6 +3371,7 @@ function MovementModal({
   responsibles,
   selectedIds,
   toggle,
+  saving,
   onClose,
   onConfirm,
 }: {
@@ -2897,8 +3384,9 @@ function MovementModal({
   responsibles: Responsible[];
   selectedIds: string[];
   toggle: (id: string) => void;
+  saving: boolean;
   onClose: () => void;
-  onConfirm: (details: MovementDetails) => void;
+  onConfirm: (details: MovementDetails) => void | Promise<void>;
 }) {
   const [dispatchSearch, setDispatchSearch] = useState("");
   const [dispatchCategory, setDispatchCategory] = useState("Todas");
@@ -2959,7 +3447,7 @@ function MovementModal({
             <select value={destination} onChange={(e) => setDestination(e.target.value)}>
               <option value="">Seleccionar una obra...</option>
               {projects.map((p) => (
-                <option key={p.code}>{p.name}</option>
+                <option key={p.id}>{p.name}</option>
               ))}
             </select>
           </div>
@@ -2989,7 +3477,9 @@ function MovementModal({
             <label className="dispatch-search">
               <Search size={19} />
               <input
+                className="uppercase-input"
                 autoFocus
+                autoComplete="off"
                 value={dispatchSearch}
                 onChange={(e) => setDispatchSearch(e.target.value)}
                 placeholder="Nombre, código, marca, modelo o serial..."
@@ -3090,11 +3580,11 @@ function MovementModal({
             <ShieldCheck size={17} /> Cada unidad cambiará de ubicación automáticamente.
           </div>
           <span>
-            <Button variant="ghost" onClick={onClose}>
+            <Button variant="ghost" onClick={onClose} disabled={saving}>
               Cancelar
             </Button>
-            <Button disabled={!ready} onClick={() => onConfirm(details)}>
-              Confirmar despacho <ArrowRight size={16} />
+            <Button disabled={!ready || saving} onClick={() => onConfirm(details)}>
+              {saving ? "Guardando..." : "Confirmar despacho"} {!saving && <ArrowRight size={16} />}
             </Button>
           </span>
         </div>
@@ -3129,7 +3619,7 @@ function MovementModal({
             <select value={destination} onChange={(e) => setDestination(e.target.value)}>
               <option value="">Seleccionar una obra...</option>
               {projects.map((p) => (
-                <option key={p.code}>{p.name}</option>
+                <option key={p.id}>{p.name}</option>
               ))}
             </select>
           </div>
@@ -3187,11 +3677,11 @@ function MovementModal({
           <ShieldCheck size={17} /> Se registrará la trazabilidad de cada unidad.
         </div>
         <span>
-          <Button variant="ghost" onClick={onClose}>
+          <Button variant="ghost" onClick={onClose} disabled={saving}>
             Cancelar
           </Button>
-          <Button disabled={!ready} onClick={() => onConfirm(details)}>
-            Confirmar movimiento <ArrowRight size={16} />
+          <Button disabled={!ready || saving} onClick={() => onConfirm(details)}>
+            {saving ? "Guardando..." : "Confirmar movimiento"} {!saving && <ArrowRight size={16} />}
           </Button>
         </span>
       </div>
@@ -3248,7 +3738,12 @@ function MovementPeopleFields({
       />
       <div className="form-group">
         <label>Fecha del movimiento</label>
-        <input type="date" value={movementDate} onChange={(e) => setMovementDate(e.target.value)} />
+        <input
+          type="date"
+          value={movementDate}
+          onChange={(e) => setMovementDate(e.target.value)}
+          autoComplete="off"
+        />
       </div>
       <label className="accessory-check">
         <input
@@ -3265,6 +3760,8 @@ function MovementPeopleFields({
       <div className="form-group movement-observations">
         <label>Observaciones</label>
         <input
+          className="uppercase-input"
+          autoComplete="off"
           value={observations}
           onChange={(e) => setObservations(e.target.value)}
           placeholder="Novedades o comentarios del movimiento (opcional)"
@@ -3279,11 +3776,13 @@ function SearchableResponsibleSelect({
   value,
   responsibles,
   onChange,
+  error,
 }: {
   label: string;
   value: string;
   responsibles: Responsible[];
   onChange: (value: string) => void;
+  error?: string;
 }) {
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState(false);
@@ -3297,6 +3796,8 @@ function SearchableResponsibleSelect({
       <div>
         <UserRound size={15} />
         <input
+          className="uppercase-input"
+          autoComplete="off"
           value={open ? query : value}
           onFocus={() => {
             setQuery("");
@@ -3326,15 +3827,21 @@ function SearchableResponsibleSelect({
                   <strong>{person.name}</strong>
                   <small>
                     {person.role} · {person.project || "Sin obra"}
+                    {person.status === "Inactivo" ? " · Inactivo" : ""}
                   </small>
                 </span>
                 {value === person.name && <Check size={15} />}
               </button>
             ))}
-            {!filtered.length && <p>No hay responsables activos coincidentes.</p>}
+            {!filtered.length && <p>No se encontraron responsables.</p>}
           </div>
         )}
       </div>
+      {error && (
+        <p className="form-error" role="alert">
+          {error}
+        </p>
+      )}
     </div>
   );
 }
@@ -3428,6 +3935,8 @@ function PhotoUploadModal({
                 <label>
                   <span>Descripción de la fotografía {index + 1}</span>
                   <input
+                    className="uppercase-input"
+                    autoComplete="off"
                     value={item.description}
                     onChange={(e) =>
                       setFiles((current) =>
@@ -3516,12 +4025,12 @@ function NewAssetModal({
     const categoryIdValue = String(f.get("categoryId") || "");
     const categoryId = categoryIdValue ? Number(categoryIdValue) : null;
     const asset: Asset = {
-      id: String(f.get("id")),
-      name: String(f.get("name")),
+      id: uppercaseToolValue(String(f.get("id"))),
+      name: uppercaseToolValue(String(f.get("name"))),
       category: categories.find((category) => category.id === categoryId)?.name ?? "Sin categoría",
-      brand: String(f.get("brand")),
-      model: String(f.get("model")),
-      serial: String(f.get("serial")),
+      brand: uppercaseToolValue(String(f.get("brand"))),
+      model: uppercaseToolValue(String(f.get("model"))),
+      serial: uppercaseToolValue(String(f.get("serial"))),
       acquired: String(f.get("date")),
       location: "Bodega principal",
       status: "Disponible",
@@ -3553,15 +4062,26 @@ function NewAssetModal({
           <div className="form-group full">
             <label>Tipo de herramienta</label>
             <input
+              className="uppercase-input"
               name="name"
               required
+              autoCapitalize="characters"
+              autoComplete="off"
+              readOnly={initialGroup !== null}
               defaultValue={initialGroup?.name ?? ""}
               placeholder="Ej. Taladro rotomartillo"
             />
           </div>
           <div className="form-group">
             <label>Código interno</label>
-            <input name="id" required placeholder="RT-006" />
+            <input
+              className="uppercase-input"
+              name="id"
+              required
+              autoCapitalize="characters"
+              autoComplete="off"
+              placeholder="RT-006"
+            />
           </div>
           <div className="form-group">
             <label>Categoría</label>
@@ -3572,6 +4092,7 @@ function NewAssetModal({
                   ? (initialGroup.categoryId?.toString() ?? "")
                   : (categories[0]?.id.toString() ?? "")
               }
+              disabled={initialGroup !== null}
             >
               <option value="">Sin categoría</option>
               {categories.map((category) => (
@@ -3580,22 +4101,50 @@ function NewAssetModal({
                 </option>
               ))}
             </select>
+            {initialGroup && (
+              <input
+                type="hidden"
+                name="categoryId"
+                value={initialGroup.categoryId?.toString() ?? ""}
+              />
+            )}
           </div>
           <div className="form-group">
             <label>Marca</label>
-            <input name="brand" required placeholder="Bosch" />
+            <input
+              className="uppercase-input"
+              name="brand"
+              required
+              autoCapitalize="characters"
+              autoComplete="off"
+              placeholder="Bosch"
+            />
           </div>
           <div className="form-group">
             <label>Modelo</label>
-            <input name="model" required placeholder="GBH 2-26" />
+            <input
+              className="uppercase-input"
+              name="model"
+              required
+              autoCapitalize="characters"
+              autoComplete="off"
+              placeholder="GBH 2-26"
+            />
           </div>
           <div className="form-group">
             <label>Número de serie</label>
-            <input name="serial" required placeholder="12350" />
+            <input
+              className="uppercase-input"
+              name="serial"
+              required
+              autoCapitalize="characters"
+              autoComplete="off"
+              placeholder="12350"
+            />
           </div>
           <div className="form-group">
             <label>Fecha de adquisición</label>
-            <input name="date" type="date" required />
+            <input name="date" type="date" required autoComplete="off" />
           </div>
           {error && (
             <p className="form-error full" role="alert">
@@ -3624,50 +4173,111 @@ function NewAssetModal({
 function NewProjectModal({
   onClose,
   onSave,
+  responsibles,
+  project,
 }: {
   onClose: () => void;
-  onSave: (p: Project) => void;
+  onSave: (values: ProjectFormValues) => Promise<void>;
+  responsibles: Responsible[];
+  project: Project | null;
 }) {
-  const submit = (e: React.FormEvent<HTMLFormElement>) => {
+  const [manager, setManager] = useState("");
+  const [managerError, setManagerError] = useState(false);
+  const [saveError, setSaveError] = useState("");
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (!project) {
+      setManager("");
+      return;
+    }
+
+    const responsible = responsibles.find(
+      (person) => String(person.id) === project.responsibleId,
+    );
+    if (responsible) setManager(responsible.name);
+  }, [project, responsibles]);
+
+  const submit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    const responsible = responsibles.find((person) => person.name === manager);
+    if (!responsible) {
+      setManagerError(true);
+      return;
+    }
+
     const f = new FormData(e.currentTarget);
-    onSave({
-      name: String(f.get("name")),
-      code: String(f.get("code")),
-      manager: String(f.get("manager")),
-      status: "Activa",
-    });
+    setSaving(true);
+    setSaveError("");
+    try {
+      await onSave({
+        name: String(f.get("name")),
+        responsibleId: String(responsible.id),
+      });
+    } catch (error) {
+      console.error("Error guardando obra:", error);
+      setSaveError(error instanceof Error ? error.message : "No se pudo guardar la obra.");
+    } finally {
+      setSaving(false);
+    }
   };
   return (
     <Modal
-      title="Crear nueva obra"
-      subtitle="Registra una nueva ubicación para asignar herramientas."
+      title={project ? "Editar obra" : "Crear nueva obra"}
+      subtitle={
+        project
+          ? "Actualiza el nombre o responsable de la obra."
+          : "Registra una nueva ubicación para asignar herramientas."
+      }
       onClose={onClose}
     >
       <form onSubmit={submit}>
         <div className="modal-body form-grid">
           <div className="form-group full">
             <label>Nombre de la obra</label>
-            <input name="name" required placeholder="Ej. Parque Central" />
+            <input
+              className="uppercase-input"
+              name="name"
+              required
+              defaultValue={project?.name}
+              placeholder="Ej. Parque Central"
+              autoComplete="off"
+            />
           </div>
-          <div className="form-group">
-            <label>Código</label>
-            <input name="code" required placeholder="OB-042" />
-          </div>
-          <div className="form-group">
-            <label>Responsable</label>
-            <input name="manager" required placeholder="Nombre completo" />
-          </div>
+          <SearchableResponsibleSelect
+            label="Responsable"
+            value={manager}
+            responsibles={responsibles}
+            onChange={(value) => {
+              setManager(value);
+              if (value) setManagerError(false);
+            }}
+            error={
+              managerError
+                ? responsibles.length
+                  ? "Selecciona un responsable de la lista."
+                  : "No hay responsables registrados para asignar."
+                : undefined
+            }
+          />
+          {saveError && (
+            <p className="form-error full" role="alert">
+              {saveError}
+            </p>
+          )}
         </div>
         <div className="modal-foot">
           <div>
-            <ShieldCheck size={17} /> La obra se creará activa.
+            <ShieldCheck size={17} />{" "}
+            {project ? "Los cambios se guardarán en la base de datos." : "La obra se creará activa."}
           </div>
           <span>
             <Button variant="ghost" onClick={onClose}>
               Cancelar
             </Button>
-            <Button type="submit">Crear obra</Button>
+            <Button type="submit" disabled={saving}>
+              {saving ? "Guardando..." : project ? "Guardar cambios" : "Crear obra"}
+            </Button>
           </span>
         </div>
       </form>
