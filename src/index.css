@@ -619,6 +619,12 @@ td small {
   color: #1766c9;
   background: #eaf2fd;
 }
+.inventory-unit-action {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: max-content;
+}
 .empty {
   padding: 60px 20px;
   color: #9aa5b2;
@@ -1845,6 +1851,11 @@ td small {
   display: flex;
   flex-direction: column;
   gap: 7px;
+}
+.form-error {
+  margin: 0;
+  color: #b42318;
+  font-size: 11px;
 }
 .form-group label,
 .selection-head label {

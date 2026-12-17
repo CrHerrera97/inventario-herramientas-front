@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import {
   ArrowLeft,
   ArrowRight,
@@ -40,10 +40,11 @@ type AssetPhoto = {
   id: string;
   url: string;
   description: string;
-  kind: "General" | "Identificación" | "Accesorios" | "Novedad";
+  kind: string;
 };
 type Asset = {
   id: string;
+  databaseId?: number;
   name: string;
   category: string;
   brand: string;
@@ -51,7 +52,7 @@ type Asset = {
   serial: string;
   acquired: string;
   location: string;
-  status: "Disponible" | "En uso" | "Mantenimiento";
+  status: "Disponible" | "En uso" | "Mantenimiento" | "Retirada";
   photos: AssetPhoto[];
 };
 type Project = { name: string; code: string; status: "Activa" | "Finalizada"; manager: string };
@@ -74,7 +75,16 @@ type MovementDetails = {
 type Movement = {
   id: number;
   date: string;
-  type: "Entrada a bodega" | "Despacho a obra" | "Devolución a bodega" | "Traslado entre obras";
+  type:
+    | "Entrada a bodega"
+    | "Despacho a obra"
+    | "Devolución a bodega"
+    | "Traslado entre obras"
+    | "Préstamo"
+    | "Devolución"
+    | "Traslado"
+    | "Mantenimiento"
+    | "Cambio de estado";
   assetId: string;
   assetName: string;
   origin: string;
@@ -84,6 +94,72 @@ type Movement = {
   observations: string;
   accessoriesVerified: boolean;
 };
+type PhotoUpload = { file: File; description: string; kind: string };
+type ApiPhoto = { id: number | string; url: string; kind: string; description: string };
+type ApiMovement = {
+  id: number;
+  type: Movement["type"];
+  date: string;
+  origin: string;
+  destination: string;
+  deliveredBy: string;
+  receivedBy: string;
+  notes: string | null;
+};
+type ApiMovementsResponse = { movements: ApiMovement[] };
+type ApiPhotosResponse = { photos: ApiPhoto[] };
+type InventorySummaryRow = {
+  categoria_id: number | null;
+  herramienta: string;
+  categoria: string | null;
+  totalEmpresa: number;
+  enBodega: number;
+  enObras: number;
+};
+type InventoryGroup = {
+  name: string;
+  category: string;
+  categoryId: number | null;
+  total: number;
+  warehouse: number;
+  sites: number;
+};
+type InventoryUnit = {
+  id: number;
+  codigo: string;
+  marca: string | null;
+  modelo: string | null;
+  serial: string | null;
+  fecha_adquisicion: string | null;
+  ubicacion_actual: string;
+  estado: string;
+  tiene_hoja_vida: boolean;
+};
+type AssetSheetInput = {
+  marca: string;
+  modelo: string;
+  numero_serie: string;
+  fecha_adquisicion: string;
+};
+type InventoryUnitDetailData = {
+  id: number;
+  codigo_inventario: string;
+  nombre: string;
+  marca: string | null;
+  modelo: string | null;
+  serial: string | null;
+  fecha_adquisicion: string | null;
+  estado: string;
+  categoria: string | null;
+  ubicacion: string;
+};
+type InventoryUnitsResponse = {
+  herramienta: string;
+  categoria: string | null;
+  totalUnidades: number;
+  unidades: InventoryUnit[];
+};
+type InventoryCategoryOption = { id: number; name: string };
 
 const projectsSeed: Project[] = [
   { name: "Arawak", code: "OB-024", status: "Activa", manager: "Carlos Mendoza" },
@@ -524,10 +600,33 @@ function Modal({
 }
 
 function movementTone(type: Movement["type"]) {
-  if (type === "Despacho a obra") return "blue";
-  if (type === "Devolución a bodega") return "green";
-  if (type === "Traslado entre obras") return "violet";
+  if (type === "Despacho a obra" || type === "Préstamo") return "blue";
+  if (type === "Devolución a bodega" || type === "Devolución") return "green";
+  if (type === "Traslado entre obras" || type === "Traslado") return "violet";
+  if (type === "Mantenimiento") return "amber";
   return "gray";
+}
+
+function mapApiPhoto(photo: ApiPhoto): AssetPhoto {
+  const photoUrl = new URL(photo.url, window.location.origin);
+
+  return {
+    id: String(photo.id),
+    url: `${photoUrl.pathname}${photoUrl.search}${photoUrl.hash}`,
+    description: photo.description,
+    kind: photo.kind,
+  };
+}
+
+async function readOptionalJson<T>(response: Response): Promise<T | undefined> {
+  const body = await response.text();
+  if (!body.trim()) return undefined;
+
+  try {
+    return JSON.parse(body) as T;
+  } catch {
+    throw new Error(`El servidor devolvió una respuesta no válida (${response.status}).`);
+  }
 }
 
 export default function App() {
@@ -538,8 +637,12 @@ export default function App() {
   const [movements, setMovements] = useState(movementSeed);
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState("Todas");
-  const [selectedType, setSelectedType] = useState<string | null>(null);
-  const [selectedAsset, setSelectedAsset] = useState<Asset | null>(null);
+  const [grouped, setGrouped] = useState<InventoryGroup[]>([]);
+  const [inventoryLoading, setInventoryLoading] = useState(true);
+  const [inventoryError, setInventoryError] = useState("");
+  const [inventoryRefresh, setInventoryRefresh] = useState(0);
+  const [selectedType, setSelectedType] = useState<InventoryGroup | null>(null);
+  const [selectedUnitId, setSelectedUnitId] = useState<number | null>(null);
   const [selectedProject, setSelectedProject] = useState<Project | null>(null);
   const [flow, setFlow] = useState<
     "dispatch" | "return" | "transfer" | "newAsset" | "newProject" | null
@@ -550,30 +653,67 @@ export default function App() {
   const [toast, setToast] = useState("");
   const [mobileNav, setMobileNav] = useState(false);
 
-  const grouped = useMemo(() => {
-    const map = new Map<
-      string,
-      { name: string; category: string; total: number; warehouse: number; sites: number }
-    >();
-    assets.forEach((a) => {
-      const current = map.get(a.name) || {
-        name: a.name,
-        category: a.category,
-        total: 0,
-        warehouse: 0,
-        sites: 0,
-      };
-      current.total++;
-      if (a.location === "Bodega principal") current.warehouse++;
-      else current.sites++;
-      map.set(a.name, current);
-    });
-    return [...map.values()].filter(
-      (g) =>
-        g.name.toLowerCase().includes(search.toLowerCase()) &&
-        (category === "Todas" || g.category === category),
-    );
-  }, [assets, search, category]);
+  useEffect(() => {
+    const controller = new AbortController();
+    const timeoutId = window.setTimeout(async () => {
+      setInventoryLoading(true);
+      setInventoryError("");
+
+      try {
+        const params = new URLSearchParams();
+        if (search.trim()) params.set("q", search.trim());
+        if (category !== "Todas") params.set("categoria", category);
+
+        const query = params.toString();
+        const response = await fetch(
+          `/api/herramientas/resumen${query ? `?${query}` : ""}`,
+          { signal: controller.signal, cache: "no-store" },
+        );
+        const data = (await response.json()) as {
+          error?: string;
+          herramientas?: InventorySummaryRow[];
+        };
+
+        if (!response.ok) {
+          throw new Error(data.error || `Error al cargar el inventario (${response.status}).`);
+        }
+        if (!Array.isArray(data.herramientas)) {
+          throw new Error("La respuesta del servidor no contiene la lista de herramientas.");
+        }
+
+        setGrouped(
+          data.herramientas.map((item) => ({
+            name: item.herramienta,
+            category: item.categoria ?? "Sin categoría",
+            categoryId: item.categoria_id ?? null,
+            total: item.totalEmpresa,
+            warehouse: item.enBodega,
+            sites: item.enObras,
+          })),
+        );
+      } catch (error) {
+        if (controller.signal.aborted) return;
+        setInventoryError(
+          error instanceof Error ? error.message : "Ocurrió un error inesperado.",
+        );
+      } finally {
+        if (!controller.signal.aborted) setInventoryLoading(false);
+      }
+    }, 250);
+
+    return () => {
+      window.clearTimeout(timeoutId);
+      controller.abort();
+    };
+  }, [search, category, inventoryRefresh]);
+
+  const inventoryCategories = Array.from(
+    grouped.reduce((categories, group) => {
+      if (group.categoryId !== null) categories.set(group.categoryId, group.category);
+      return categories;
+    }, new Map<number, string>()),
+    ([id, name]) => ({ id, name }),
+  );
 
   const notify = (message: string) => {
     setToast(message);
@@ -583,7 +723,7 @@ export default function App() {
   const go = (next: Page) => {
     setPage(next);
     setSelectedType(null);
-    setSelectedAsset(null);
+    setSelectedUnitId(null);
     setSelectedProject(null);
     setSearch("");
     setMobileNav(false);
@@ -729,27 +869,28 @@ export default function App() {
               setSearch={setSearch}
               category={category}
               setCategory={setCategory}
+              loading={inventoryLoading}
+              error={inventoryError}
+              onRetry={() => setInventoryRefresh((value) => value + 1)}
               onSelect={setSelectedType}
               onNew={() => openFlow("newAsset")}
             />
           )}
-          {page === "inventory" && selectedType && !selectedAsset && (
-            <TypeDetail
-              name={selectedType}
-              assets={assets.filter((a) => a.name === selectedType)}
+          {page === "inventory" && selectedType && selectedUnitId === null && (
+            <InventoryUnits
+              group={selectedType}
+              refreshKey={inventoryRefresh}
               onBack={() => setSelectedType(null)}
-              onSelect={setSelectedAsset}
+              onSelect={setSelectedUnitId}
+              onAdd={() => openFlow("newAsset")}
+              onRefresh={() => setInventoryRefresh((value) => value + 1)}
+              notify={notify}
             />
           )}
-          {page === "inventory" && selectedAsset && (
-            <AssetDetail
-              asset={assets.find((a) => a.id === selectedAsset.id) || selectedAsset}
-              movements={movements.filter((m) => m.assetId === selectedAsset.id)}
-              onBack={() => setSelectedAsset(null)}
-              onUpdate={(updated) => {
-                setAssets((list) => list.map((a) => (a.id === updated.id ? updated : a)));
-                setSelectedAsset(updated);
-              }}
+          {page === "inventory" && selectedType && selectedUnitId !== null && (
+            <InventoryUnitDetail
+              unitId={selectedUnitId}
+              onBack={() => setSelectedUnitId(null)}
               notify={notify}
             />
           )}
@@ -817,7 +958,31 @@ export default function App() {
       {flow === "newAsset" && (
         <NewAssetModal
           onClose={() => setFlow(null)}
-          onSave={(asset) => {
+          categories={inventoryCategories}
+          initialGroup={selectedType}
+          onSave={async (asset, categoryId) => {
+            const response = await fetch("/api/herramientas/crear", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                codigo_inventario: asset.id,
+                nombre: asset.name,
+                categoria_id: categoryId,
+                marca: asset.brand,
+                modelo: asset.model,
+                numero_serie: asset.serial,
+                fecha_adquisicion: asset.acquired,
+                estado: "disponible",
+              }),
+            });
+
+            if (!response.ok) {
+              const data = (await response.json()) as { error?: string };
+              throw new Error(
+                data.error || `No se pudo registrar la herramienta (${response.status}).`,
+              );
+            }
+
             setAssets((list) => [...list, asset]);
             setMovements((list) => [
               {
@@ -835,6 +1000,7 @@ export default function App() {
               },
               ...list,
             ]);
+            setInventoryRefresh((value) => value + 1);
             setFlow(null);
             notify("Herramienta registrada correctamente");
           }}
@@ -1039,15 +1205,21 @@ function Inventory({
   setSearch,
   category,
   setCategory,
+  loading,
+  error,
+  onRetry,
   onSelect,
   onNew,
 }: {
-  grouped: { name: string; category: string; total: number; warehouse: number; sites: number }[];
+  grouped: InventoryGroup[];
   search: string;
   setSearch: (v: string) => void;
   category: string;
   setCategory: (v: string) => void;
-  onSelect: (v: string) => void;
+  loading: boolean;
+  error: string;
+  onRetry: () => void;
+  onSelect: (group: InventoryGroup) => void;
   onNew: () => void;
 }) {
   return (
@@ -1084,51 +1256,73 @@ function Inventory({
           <div className="result-count">{grouped.length} tipos de herramienta</div>
         </div>
         <div className="table-wrap">
-          <table className="inventory-table">
-            <thead>
-              <tr>
-                <th>Herramienta</th>
-                <th>Categoría</th>
-                <th>Total empresa</th>
-                <th>En bodega</th>
-                <th>En obras</th>
-                <th></th>
-              </tr>
-            </thead>
-            <tbody>
-              {grouped.map((g) => (
-                <tr key={g.name} onClick={() => onSelect(g.name)} className="clickable">
-                  <td>
-                    <div className="tool-name">
-                      <span>
-                        <ToolCase size={19} />
-                      </span>
-                      <strong>{g.name}</strong>
-                    </div>
-                  </td>
-                  <td>
-                    <Badge tone="gray">{g.category}</Badge>
-                  </td>
-                  <td>
-                    <strong className="number">{g.total}</strong>
-                  </td>
-                  <td>
-                    <span className="stock stock-green">{g.warehouse}</span>
-                  </td>
-                  <td>
-                    <span className="stock stock-blue">{g.sites}</span>
-                  </td>
-                  <td>
-                    <button className="row-action">
-                      Ver unidades <ChevronRight size={15} />
-                    </button>
-                  </td>
+          {loading ? (
+            <div className="empty">
+              <p>Cargando inventario...</p>
+            </div>
+          ) : error ? (
+            <div className="empty">
+              <h3>No se pudo cargar el inventario</h3>
+              <p>{error}</p>
+              <Button onClick={onRetry}>Reintentar</Button>
+            </div>
+          ) : (
+            <table className="inventory-table">
+              <thead>
+                <tr>
+                  <th>Herramienta</th>
+                  <th>Categoría</th>
+                  <th>Total empresa</th>
+                  <th>En bodega</th>
+                  <th>En obras</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {grouped.map((g) => (
+                  <tr
+                    key={`${g.name}-${g.category}`}
+                    className="clickable"
+                    onClick={() => onSelect(g)}
+                  >
+                    <td>
+                      <div className="tool-name">
+                        <span>
+                          <ToolCase size={19} />
+                        </span>
+                        <strong>{g.name}</strong>
+                      </div>
+                    </td>
+                    <td>
+                      <Badge tone="gray">{g.category}</Badge>
+                    </td>
+                    <td>
+                      <strong className="number">{g.total}</strong>
+                    </td>
+                    <td>
+                      <span className="stock stock-green">{g.warehouse}</span>
+                    </td>
+                    <td>
+                      <div className="inventory-unit-action">
+                        <span className="stock stock-blue">{g.sites}</span>
+                        <button
+                          className="text-link"
+                          type="button"
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            onSelect(g);
+                          }}
+                        >
+                          Ver unidades <ChevronRight size={14} />
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
         </div>
-        {!grouped.length && (
+        {!loading && !error && !grouped.length && (
           <div className="empty">
             <Search size={26} />
             <h3>Sin resultados</h3>
@@ -1137,6 +1331,527 @@ function Inventory({
         )}
       </section>
     </>
+  );
+}
+
+function InventoryUnits({
+  group,
+  refreshKey,
+  onBack,
+  onSelect,
+  onAdd,
+  onRefresh,
+  notify,
+}: {
+  group: InventoryGroup;
+  refreshKey: number;
+  onBack: () => void;
+  onSelect: (id: number) => void;
+  onAdd: () => void;
+  onRefresh: () => void;
+  notify: (message: string) => void;
+}) {
+  const [units, setUnits] = useState<InventoryUnit[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [retry, setRetry] = useState(0);
+  const [unitToComplete, setUnitToComplete] = useState<InventoryUnit | null>(null);
+
+  useEffect(() => {
+    const controller = new AbortController();
+
+    const loadUnits = async () => {
+      setLoading(true);
+      setError("");
+
+      try {
+        const params = new URLSearchParams({
+          nombre: group.name,
+          categoria: group.categoryId === null ? "" : group.category,
+        });
+        const response = await fetch(`/api/herramientas/unidades?${params}`, {
+          signal: controller.signal,
+          cache: "no-store",
+        });
+        const data = (await response.json()) as InventoryUnitsResponse & { error?: string };
+
+        if (!response.ok) {
+          throw new Error(
+            data.error || `No se pudieron cargar las unidades (${response.status}).`,
+          );
+        }
+        if (!Array.isArray(data.unidades)) {
+          throw new Error("La respuesta del servidor no contiene una lista de unidades.");
+        }
+
+        setUnits(data.unidades);
+      } catch (loadError) {
+        if (controller.signal.aborted) return;
+        setError(
+          loadError instanceof Error
+            ? loadError.message
+            : "Ocurrió un error inesperado al cargar las unidades.",
+        );
+      } finally {
+        if (!controller.signal.aborted) setLoading(false);
+      }
+    };
+
+    void loadUnits();
+    return () => controller.abort();
+  }, [group.name, group.category, group.categoryId, refreshKey, retry]);
+
+  return (
+    <>
+      <button className="back-link" onClick={onBack}>
+        <ArrowLeft size={17} /> Volver al inventario
+      </button>
+      <div className="page-intro">
+        <div>
+          <h2>{group.name}</h2>
+          <p>
+            {group.category} · {units.length} {units.length === 1 ? "unidad" : "unidades"}
+          </p>
+        </div>
+        <Button variant="secondary" onClick={onAdd}>
+          <Plus size={17} /> Agregar unidad
+        </Button>
+      </div>
+      <section className="panel">
+        <div className="table-wrap">
+          {loading ? (
+            <div className="empty">
+              <p>Cargando unidades...</p>
+            </div>
+          ) : error ? (
+            <div className="empty">
+              <h3>No se pudieron cargar las unidades</h3>
+              <p>{error}</p>
+              <Button onClick={() => setRetry((value) => value + 1)}>Reintentar</Button>
+            </div>
+          ) : units.length === 0 ? (
+            <div className="empty">
+              <h3>Sin unidades</h3>
+              <p>No encontramos unidades para esta herramienta.</p>
+            </div>
+          ) : (
+            <table>
+              <thead>
+                <tr>
+                  <th>Código</th>
+                  <th>Marca / Modelo</th>
+                  <th>Serial</th>
+                  <th>Ubicación actual</th>
+                  <th>Estado</th>
+                  <th></th>
+                </tr>
+              </thead>
+              <tbody>
+                {units.map((unit) => {
+                  const status = unit.estado.toLowerCase();
+                  const tone: "green" | "blue" | "amber" | "gray" =
+                    status === "disponible"
+                      ? "green"
+                      : status === "en uso"
+                        ? "blue"
+                        : status === "mantenimiento"
+                          ? "amber"
+                          : "gray";
+
+                  return (
+                    <tr
+                      className="clickable"
+                      key={unit.id}
+                      onClick={() =>
+                        unit.tiene_hoja_vida
+                          ? onSelect(unit.id)
+                          : setUnitToComplete(unit)
+                      }
+                    >
+                      <td>
+                        <strong>{unit.codigo}</strong>
+                      </td>
+                      <td>
+                        <strong>{unit.marca || "—"}</strong>
+                        <small>{unit.modelo || "—"}</small>
+                      </td>
+                      <td>{unit.serial || "—"}</td>
+                      <td>{unit.ubicacion_actual}</td>
+                      <td>
+                        <Badge tone={tone}>{unit.estado}</Badge>
+                      </td>
+                      <td>
+                        <button
+                          className="row-action"
+                          type="button"
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            if (unit.tiene_hoja_vida) onSelect(unit.id);
+                            else setUnitToComplete(unit);
+                          }}
+                        >
+                          {unit.tiene_hoja_vida ? "Hoja de vida" : "Agregar hoja de vida"}
+                          <ChevronRight size={15} />
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          )}
+        </div>
+      </section>
+      {unitToComplete && (
+        <AssetSheetModal
+          unit={unitToComplete}
+          onClose={() => setUnitToComplete(null)}
+          onSave={async (details) => {
+            const response = await fetch(
+              `/api/herramientas/${unitToComplete.id}/hoja-vida`,
+              {
+                method: "PUT",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify(details),
+              },
+            );
+
+            if (!response.ok) {
+              const data = (await response.json()) as { error?: string };
+              throw new Error(
+                data.error || `No se pudo guardar la hoja de vida (${response.status}).`,
+              );
+            }
+
+            setUnitToComplete(null);
+            onRefresh();
+            notify("Hoja de vida guardada correctamente");
+          }}
+        />
+      )}
+    </>
+  );
+}
+
+function AssetSheetModal({
+  unit,
+  onClose,
+  onSave,
+}: {
+  unit: InventoryUnit;
+  onClose: () => void;
+  onSave: (details: AssetSheetInput) => Promise<void>;
+}) {
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+
+  const submit = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    const details: AssetSheetInput = {
+      marca: String(form.get("brand")),
+      modelo: String(form.get("model")),
+      numero_serie: String(form.get("serial")),
+      fecha_adquisicion: String(form.get("date")),
+    };
+
+    setSaving(true);
+    setError("");
+    try {
+      await onSave(details);
+    } catch (saveError) {
+      setError(
+        saveError instanceof Error
+          ? saveError.message
+          : "No se pudo guardar la hoja de vida.",
+      );
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Modal
+      title="Agregar hoja de vida"
+      subtitle={`${unit.codigo} · Completa los datos de identificación y compra.`}
+      onClose={onClose}
+    >
+      <form onSubmit={submit}>
+        <div className="modal-body form-grid">
+          <div className="form-group">
+            <label>Marca</label>
+            <input name="brand" required defaultValue={unit.marca ?? ""} />
+          </div>
+          <div className="form-group">
+            <label>Modelo</label>
+            <input name="model" required defaultValue={unit.modelo ?? ""} />
+          </div>
+          <div className="form-group">
+            <label>Número de serie</label>
+            <input name="serial" required defaultValue={unit.serial ?? ""} />
+          </div>
+          <div className="form-group">
+            <label>Fecha de adquisición</label>
+            <input
+              name="date"
+              type="date"
+              required
+              defaultValue={unit.fecha_adquisicion?.slice(0, 10) ?? ""}
+            />
+          </div>
+          {error && (
+            <p className="form-error full" role="alert">
+              {error}
+            </p>
+          )}
+        </div>
+        <div className="modal-foot">
+          <div>
+            <ShieldCheck size={17} /> Los datos quedarán vinculados a esta unidad.
+          </div>
+          <span>
+            <Button variant="ghost" onClick={onClose}>
+              Cancelar
+            </Button>
+            <Button type="submit" disabled={saving}>
+              {saving ? "Guardando..." : "Guardar hoja de vida"}
+            </Button>
+          </span>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+function InventoryUnitDetail({
+  unitId,
+  onBack,
+  notify,
+}: {
+  unitId: number;
+  onBack: () => void;
+  notify: (message: string) => void;
+}) {
+  const [asset, setAsset] = useState<Asset | null>(null);
+  const [movements, setMovements] = useState<Movement[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [retry, setRetry] = useState(0);
+
+  useEffect(() => {
+    const controller = new AbortController();
+
+    const loadDetail = async () => {
+      setLoading(true);
+      setError("");
+
+      try {
+        const options = { signal: controller.signal, cache: "no-store" as const };
+        const [detailResponse, movementsResponse, photosResponse] = await Promise.all([
+          fetch(`/api/herramientas/${unitId}`, options),
+          fetch(`/api/herramientas/${unitId}/movimientos`, options),
+          fetch(`/api/herramientas/${unitId}/fotos`, options),
+        ]);
+        const data = (await detailResponse.json()) as InventoryUnitDetailData & {
+          error?: string;
+        };
+        const movementData = (await movementsResponse.json()) as ApiMovementsResponse & {
+          error?: string;
+        };
+        const photoData = (await photosResponse.json()) as ApiPhotosResponse & {
+          error?: string;
+        };
+
+        if (!detailResponse.ok) {
+          throw new Error(
+            data.error || `No se pudo cargar la hoja de vida (${detailResponse.status}).`,
+          );
+        }
+        if (!movementsResponse.ok) {
+          throw new Error(
+            movementData.error ||
+              `No se pudo cargar el historial (${movementsResponse.status}).`,
+          );
+        }
+        if (!photosResponse.ok) {
+          throw new Error(
+            photoData.error || `No se pudieron cargar las fotos (${photosResponse.status}).`,
+          );
+        }
+        if (!Array.isArray(movementData.movements) || !Array.isArray(photoData.photos)) {
+          throw new Error("La respuesta del servidor no contiene el historial o las fotos.");
+        }
+
+        const statuses: Record<string, Asset["status"]> = {
+          disponible: "Disponible",
+          asignada: "En uso",
+          mantenimiento: "Mantenimiento",
+          retirada: "Retirada",
+        };
+        setAsset({
+          id: data.codigo_inventario,
+          databaseId: data.id,
+          name: data.nombre,
+          category: data.categoria ?? "Sin categoría",
+          brand: data.marca ?? "",
+          model: data.modelo ?? "",
+          serial: data.serial ?? "",
+          acquired: data.fecha_adquisicion?.slice(0, 10) ?? "",
+          location: data.ubicacion,
+          status: statuses[data.estado] ?? "Mantenimiento",
+          photos: photoData.photos.map(mapApiPhoto),
+        });
+        setMovements(
+          movementData.movements.map((movement) => ({
+            ...movement,
+            assetId: data.codigo_inventario,
+            assetName: data.nombre,
+            observations: movement.notes ?? "",
+            accessoriesVerified: false,
+          })),
+        );
+      } catch (loadError) {
+        if (controller.signal.aborted) return;
+        setError(
+          loadError instanceof Error
+            ? loadError.message
+            : "Ocurrió un error inesperado al cargar la hoja de vida.",
+        );
+      } finally {
+        if (!controller.signal.aborted) setLoading(false);
+      }
+    };
+
+    void loadDetail();
+    return () => controller.abort();
+  }, [unitId, retry]);
+
+  const addPhoto = async (upload: PhotoUpload) => {
+    const body = new FormData();
+    body.append("photos", upload.file);
+    body.append("kind", upload.kind);
+    body.append("description", upload.description);
+
+    const response = await fetch(`/api/herramientas/${unitId}/fotos`, {
+      method: "POST",
+      body,
+    });
+    const data = await readOptionalJson<
+      ApiPhotosResponse & { photo?: ApiPhoto; error?: string }
+    >(response);
+
+    if (!response.ok) {
+      throw new Error(data?.error || `No se pudo guardar la foto (${response.status}).`);
+    }
+
+    let savedPhotoData = data?.photos?.[0] ?? data?.photo;
+    if (!savedPhotoData) {
+      const photosResponse = await fetch(`/api/herramientas/${unitId}/fotos`, {
+        cache: "no-store",
+      });
+      const photosData = await readOptionalJson<ApiPhotosResponse & { error?: string }>(
+        photosResponse,
+      );
+
+      if (!photosResponse.ok) {
+        throw new Error(
+          photosData?.error ||
+            `La foto se envió, pero no se pudo actualizar la galería (${photosResponse.status}).`,
+        );
+      }
+      if (!Array.isArray(photosData?.photos)) {
+        throw new Error("El servidor no devolvió la galería actualizada después de guardar la foto.");
+      }
+
+      const existingIds = new Set(asset.photos.map((photo) => photo.id));
+      const refreshedPhotos = photosData.photos.map(mapApiPhoto);
+      const savedPhoto = refreshedPhotos.find((photo) => !existingIds.has(photo.id));
+      if (!savedPhoto) {
+        throw new Error(
+          "El servidor aceptó la solicitud, pero no confirmó una nueva foto en la galería.",
+        );
+      }
+
+      setAsset((current) => (current ? { ...current, photos: refreshedPhotos } : current));
+      return savedPhoto;
+    }
+
+    const savedPhoto = mapApiPhoto(savedPhotoData);
+    setAsset((current) =>
+      current
+        ? {
+            ...current,
+            photos: current.photos.some((photo) => photo.id === savedPhoto.id)
+              ? current.photos
+              : [...current.photos, savedPhoto],
+          }
+        : current,
+    );
+    return savedPhoto;
+  };
+
+  const replacePhoto = async (photoId: string, file: File) => {
+    const body = new FormData();
+    body.append("photo", file);
+
+    const response = await fetch(`/api/herramientas/${unitId}/fotos/${photoId}`, {
+      method: "PUT",
+      body,
+    });
+    const data = (await response.json()) as { photo?: ApiPhoto; error?: string };
+
+    if (!response.ok) {
+      throw new Error(data.error || `No se pudo reemplazar la foto (${response.status}).`);
+    }
+    if (!data.photo) throw new Error("La respuesta del servidor no contiene la foto reemplazada.");
+
+    return mapApiPhoto(data.photo);
+  };
+
+  const deletePhoto = async (photoId: string) => {
+    const response = await fetch(`/api/herramientas/${unitId}/fotos/${photoId}`, {
+      method: "DELETE",
+    });
+
+    if (!response.ok) {
+      const data = (await response.json()) as { error?: string };
+      throw new Error(data.error || `No se pudo eliminar la foto (${response.status}).`);
+    }
+  };
+
+  if (loading) {
+    return (
+      <div className="empty">
+        <p>Cargando hoja de vida...</p>
+      </div>
+    );
+  }
+  if (error || !asset) {
+    return (
+      <>
+        <button className="back-link" onClick={onBack}>
+          <ArrowLeft size={17} /> Volver a unidades
+        </button>
+        <div className="empty">
+          <h3>No se pudo cargar la hoja de vida</h3>
+          <p>{error || "No se encontró la herramienta."}</p>
+          <Button onClick={() => setRetry((value) => value + 1)}>Reintentar</Button>
+        </div>
+      </>
+    );
+  }
+
+  return (
+    <AssetDetail
+      asset={asset}
+      movements={movements}
+      onBack={onBack}
+      onUpdate={setAsset}
+      notify={notify}
+      onAddPhoto={addPhoto}
+      onReplacePhoto={replacePhoto}
+      onRemovePhoto={deletePhoto}
+    />
   );
 }
 
@@ -1240,39 +1955,63 @@ function AssetDetail({
   onBack,
   onUpdate,
   notify,
+  onAddPhoto,
+  onReplacePhoto,
+  onRemovePhoto,
 }: {
   asset: Asset;
   movements: Movement[];
   onBack: () => void;
   onUpdate: (asset: Asset) => void;
   notify: (message: string) => void;
+  onAddPhoto: (upload: PhotoUpload) => Promise<AssetPhoto>;
+  onReplacePhoto: (photoId: string, file: File) => Promise<AssetPhoto>;
+  onRemovePhoto: (photoId: string) => Promise<void>;
 }) {
   const [photoModal, setPhotoModal] = useState<"general" | "novelty" | null>(null);
   const [lightbox, setLightbox] = useState<AssetPhoto | null>(null);
+  const [photoError, setPhotoError] = useState("");
 
-  const addPhotos = (photos: AssetPhoto[]) => {
-    onUpdate({ ...asset, photos: [...asset.photos, ...photos] });
-    setPhotoModal(null);
-    notify(
-      photos[0]?.kind === "Novedad"
-        ? "Novedad fotográfica registrada"
-        : `${photos.length} ${photos.length === 1 ? "fotografía agregada" : "fotografías agregadas"}`,
-    );
+  const addPhoto = async (upload: PhotoUpload) => {
+    setPhotoError("");
+    try {
+      const photo = await onAddPhoto(upload);
+      notify(
+        photo.kind === "Novedad"
+          ? "Novedad fotográfica registrada"
+          : "Fotografía agregada",
+      );
+      return photo;
+    } catch (error) {
+      setPhotoError(error instanceof Error ? error.message : "No se pudo guardar la foto.");
+      throw error;
+    }
   };
 
-  const removePhoto = (id: string) => {
-    onUpdate({ ...asset, photos: asset.photos.filter((photo) => photo.id !== id) });
-    notify("Fotografía eliminada");
+  const removePhoto = async (id: string) => {
+    setPhotoError("");
+    try {
+      await onRemovePhoto(id);
+      onUpdate({ ...asset, photos: asset.photos.filter((photo) => photo.id !== id) });
+      notify("Fotografía eliminada");
+    } catch (error) {
+      setPhotoError(error instanceof Error ? error.message : "No se pudo eliminar la foto.");
+    }
   };
 
-  const replacePhoto = (id: string, file?: File) => {
+  const replacePhoto = async (id: string, file?: File) => {
     if (!file) return;
-    const url = URL.createObjectURL(file);
-    onUpdate({
-      ...asset,
-      photos: asset.photos.map((photo) => (photo.id === id ? { ...photo, url } : photo)),
-    });
-    notify("Fotografía reemplazada");
+    setPhotoError("");
+    try {
+      const updatedPhoto = await onReplacePhoto(id, file);
+      onUpdate({
+        ...asset,
+        photos: asset.photos.map((photo) => (photo.id === id ? updatedPhoto : photo)),
+      });
+      notify("Fotografía reemplazada");
+    } catch (error) {
+      setPhotoError(error instanceof Error ? error.message : "No se pudo reemplazar la foto.");
+    }
   };
 
   return (
@@ -1298,7 +2037,17 @@ function AssetDetail({
         <div className="asset-location">
           <small>UBICACIÓN ACTUAL</small>
           <strong>{asset.location}</strong>
-          <Badge tone={asset.status === "Disponible" ? "green" : "blue"}>{asset.status}</Badge>
+          <Badge
+            tone={
+              asset.status === "Disponible"
+                ? "green"
+                : asset.status === "En uso"
+                  ? "blue"
+                  : "amber"
+            }
+          >
+            {asset.status}
+          </Badge>
         </div>
         <Button variant="secondary">Editar información</Button>
       </div>
@@ -1379,6 +2128,11 @@ function AssetDetail({
             </Button>
           </div>
         </div>
+        {photoError && (
+          <p className="form-error" role="alert">
+            {photoError}
+          </p>
+        )}
         {asset.photos.length ? (
           <div className="photo-grid">
             {asset.photos.map((photo) => (
@@ -1423,7 +2177,7 @@ function AssetDetail({
         <PhotoUploadModal
           novelty={photoModal === "novelty"}
           onClose={() => setPhotoModal(null)}
-          onSave={addPhotos}
+          onSave={addPhoto}
         />
       )}
       {lightbox && (
@@ -2608,11 +3362,34 @@ function PhotoUploadModal({
 }: {
   novelty: boolean;
   onClose: () => void;
-  onSave: (photos: AssetPhoto[]) => void;
+  onSave: (upload: PhotoUpload) => Promise<AssetPhoto>;
 }) {
   const [files, setFiles] = useState<{ file: File; description: string }[]>([]);
   const [kind, setKind] = useState<AssetPhoto["kind"]>(novelty ? "Novedad" : "General");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
   const allDescribed = files.length > 0 && files.every((item) => item.description.trim());
+
+  const save = async () => {
+    setSaving(true);
+    setError("");
+
+    try {
+      for (const item of files) {
+        await onSave({ ...item, kind });
+        setFiles((current) => current.filter((entry) => entry.file !== item.file));
+      }
+      onClose();
+    } catch (saveError) {
+      setError(
+        saveError instanceof Error
+          ? saveError.message
+          : "No se pudieron guardar las fotografías.",
+      );
+    } finally {
+      setSaving(false);
+    }
+  };
 
   return (
     <Modal
@@ -2683,7 +3460,7 @@ function PhotoUploadModal({
           <select
             value={kind}
             disabled={novelty}
-            onChange={(e) => setKind(e.target.value as AssetPhoto["kind"])}
+            onChange={(e) => setKind(e.target.value)}
           >
             <option>General</option>
             <option>Identificación</option>
@@ -2691,6 +3468,11 @@ function PhotoUploadModal({
             <option>Novedad</option>
           </select>
         </div>
+        {error && (
+          <p className="form-error" role="alert">
+            {error}
+          </p>
+        )}
       </div>
       <div className="modal-foot">
         <div>
@@ -2701,19 +3483,12 @@ function PhotoUploadModal({
             Cancelar
           </Button>
           <Button
-            disabled={!allDescribed}
-            onClick={() =>
-              onSave(
-                files.map((item, index) => ({
-                  id: `${Date.now()}-${index}`,
-                  url: URL.createObjectURL(item.file),
-                  description: item.description.trim(),
-                  kind,
-                })),
-              )
-            }
+            disabled={!allDescribed || saving}
+            onClick={save}
           >
-            Guardar {files.length || ""} {files.length === 1 ? "fotografía" : "fotografías"}
+            {saving
+              ? "Guardando..."
+              : `Guardar ${files.length || ""} ${files.length === 1 ? "fotografía" : "fotografías"}`}
           </Button>
         </span>
       </div>
@@ -2721,14 +3496,29 @@ function PhotoUploadModal({
   );
 }
 
-function NewAssetModal({ onClose, onSave }: { onClose: () => void; onSave: (a: Asset) => void }) {
-  const submit = (e: React.FormEvent<HTMLFormElement>) => {
+function NewAssetModal({
+  onClose,
+  categories,
+  initialGroup,
+  onSave,
+}: {
+  onClose: () => void;
+  categories: InventoryCategoryOption[];
+  initialGroup: InventoryGroup | null;
+  onSave: (asset: Asset, categoryId: number | null) => Promise<void>;
+}) {
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+
+  const submit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const f = new FormData(e.currentTarget);
-    onSave({
+    const categoryIdValue = String(f.get("categoryId") || "");
+    const categoryId = categoryIdValue ? Number(categoryIdValue) : null;
+    const asset: Asset = {
       id: String(f.get("id")),
       name: String(f.get("name")),
-      category: String(f.get("category")),
+      category: categories.find((category) => category.id === categoryId)?.name ?? "Sin categoría",
       brand: String(f.get("brand")),
       model: String(f.get("model")),
       serial: String(f.get("serial")),
@@ -2736,7 +3526,21 @@ function NewAssetModal({ onClose, onSave }: { onClose: () => void; onSave: (a: A
       location: "Bodega principal",
       status: "Disponible",
       photos: [],
-    });
+    };
+
+    setSaving(true);
+    setError("");
+    try {
+      await onSave(asset, categoryId);
+    } catch (saveError) {
+      setError(
+        saveError instanceof Error
+          ? saveError.message
+          : "Ocurrió un error inesperado al guardar la herramienta.",
+      );
+    } finally {
+      setSaving(false);
+    }
   };
   return (
     <Modal
@@ -2748,7 +3552,12 @@ function NewAssetModal({ onClose, onSave }: { onClose: () => void; onSave: (a: A
         <div className="modal-body form-grid">
           <div className="form-group full">
             <label>Tipo de herramienta</label>
-            <input name="name" required placeholder="Ej. Taladro rotomartillo" />
+            <input
+              name="name"
+              required
+              defaultValue={initialGroup?.name ?? ""}
+              placeholder="Ej. Taladro rotomartillo"
+            />
           </div>
           <div className="form-group">
             <label>Código interno</label>
@@ -2756,11 +3565,20 @@ function NewAssetModal({ onClose, onSave }: { onClose: () => void; onSave: (a: A
           </div>
           <div className="form-group">
             <label>Categoría</label>
-            <select name="category">
-              <option>Eléctrica</option>
-              <option>Escaleras</option>
-              <option>Seguridad</option>
-              <option>Maquinaria</option>
+            <select
+              name="categoryId"
+              defaultValue={
+                initialGroup
+                  ? (initialGroup.categoryId?.toString() ?? "")
+                  : (categories[0]?.id.toString() ?? "")
+              }
+            >
+              <option value="">Sin categoría</option>
+              {categories.map((category) => (
+                <option key={category.id} value={category.id}>
+                  {category.name}
+                </option>
+              ))}
             </select>
           </div>
           <div className="form-group">
@@ -2779,6 +3597,11 @@ function NewAssetModal({ onClose, onSave }: { onClose: () => void; onSave: (a: A
             <label>Fecha de adquisición</label>
             <input name="date" type="date" required />
           </div>
+          {error && (
+            <p className="form-error full" role="alert">
+              {error}
+            </p>
+          )}
         </div>
         <div className="modal-foot">
           <div>
@@ -2788,7 +3611,9 @@ function NewAssetModal({ onClose, onSave }: { onClose: () => void; onSave: (a: A
             <Button variant="ghost" onClick={onClose}>
               Cancelar
             </Button>
-            <Button type="submit">Guardar herramienta</Button>
+            <Button type="submit" disabled={saving}>
+              {saving ? "Guardando..." : "Guardar herramienta"}
+            </Button>
           </span>
         </div>
       </form>
