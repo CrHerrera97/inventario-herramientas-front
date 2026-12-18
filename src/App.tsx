@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   ArrowLeft,
   ArrowRight,
@@ -12,10 +12,14 @@ import {
   CircleGauge,
   ClipboardList,
   Clock3,
+  Eye,
+  EyeOff,
   HardHat,
   IdCard,
   ImagePlus,
   LayoutDashboard,
+  LockKeyhole,
+  LogOut,
   Maximize2,
   Menu,
   PackageCheck,
@@ -37,6 +41,13 @@ import {
 } from "lucide-react";
 
 type Page = "dashboard" | "inventory" | "dispatch" | "projects" | "responsibles" | "movements";
+type AuthStatus = "checking" | "authenticated" | "unauthenticated";
+type AuthenticatedUser = { id?: number | string; usuario: string; rol?: string };
+type AuthApiResponse = {
+  token?: string;
+  usuario?: AuthenticatedUser;
+  error?: string;
+};
 type AssetPhoto = {
   id: string;
   url: string;
@@ -293,6 +304,23 @@ async function readOptionalJson<T>(response: Response): Promise<T | undefined> {
   }
 }
 
+const AUTH_TOKEN_KEY = "rh-tools-auth-token";
+const AUTH_UNAUTHORIZED_EVENT = "rh-tools:unauthorized";
+
+async function apiFetch(input: RequestInfo | URL, init: RequestInit = {}) {
+  const token = sessionStorage.getItem(AUTH_TOKEN_KEY);
+  const headers = new Headers(init.headers);
+  if (token) headers.set("Authorization", `Bearer ${token}`);
+
+  const response = await fetch(input, { ...init, headers });
+  if (response.status === 401 && token) {
+    sessionStorage.removeItem(AUTH_TOKEN_KEY);
+    window.dispatchEvent(new Event(AUTH_UNAUTHORIZED_EVENT));
+  }
+
+  return response;
+}
+
 function mapApiProject(project: ApiProject): Project {
   return {
     id: String(project.id),
@@ -341,7 +369,189 @@ function formatMovementTimestamp(value?: string) {
   return `${dateLabel.replace(/\.$/, "")}, ${time}`;
 }
 
+function LoginScreen({
+  authError,
+  onAuthenticated,
+  onClearAuthError,
+}: {
+  authError: string;
+  onAuthenticated: (user: AuthenticatedUser) => void;
+  onClearAuthError: () => void;
+}) {
+  const [username, setUsername] = useState("");
+  const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+  const [loginError, setLoginError] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const headingRef = useRef<HTMLHeadingElement>(null);
+
+  return (
+    <main className="grid min-h-dvh items-center bg-[#eaf1fb] bg-[radial-gradient(ellipse_at_top,#d7e7ff,transparent_72%)] px-4 py-8 sm:px-6 sm:py-12">
+      <section
+        aria-labelledby="rh-login-title"
+        className="mx-auto w-full max-w-[550px] rounded-3xl border border-[#d6e2f2] bg-white px-5 py-7 shadow-[0_20px_56px_-24px_#1a3f7752] sm:p-10"
+      >
+        <div className="mb-6 grid size-[60px] place-items-center rounded-2xl bg-[#e8f0fd] text-[#155bc3]">
+          <LockKeyhole size={26} aria-hidden="true" />
+        </div>
+        <h1
+          id="rh-login-title"
+          ref={headingRef}
+          tabIndex={-1}
+          className="text-[36px] leading-tight font-bold tracking-tight text-[#13243f]"
+        >
+          Iniciar sesión
+        </h1>
+        <p className="mt-3 text-lg leading-[1.5] text-[#4e5f76] sm:text-xl">
+          Ingresa tus credenciales para acceder al sistema.
+        </p>
+
+        <form
+          className="mt-8 space-y-5"
+          aria-busy={submitting}
+          onSubmit={async (event) => {
+            event.preventDefault();
+            if (submitting) return;
+
+            setSubmitting(true);
+            setLoginError("");
+            onClearAuthError();
+            try {
+              const response = await fetch("/api/auth/login", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ usuario: username.trim(), password }),
+              });
+              const data = await readOptionalJson<AuthApiResponse>(response);
+
+              if (!response.ok) {
+                throw new Error(data?.error || `No se pudo iniciar sesión (${response.status}).`);
+              }
+              if (
+                typeof data?.token !== "string" ||
+                !data.token.trim() ||
+                typeof data.usuario?.usuario !== "string" ||
+                !data.usuario.usuario.trim()
+              ) {
+                throw new Error("La respuesta del servidor no contiene el token y el usuario.");
+              }
+
+              sessionStorage.setItem(AUTH_TOKEN_KEY, data.token);
+              onAuthenticated(data.usuario);
+            } catch (error) {
+              setLoginError(
+                error instanceof TypeError
+                  ? "No se pudo conectar con el servidor de autenticación."
+                  : error instanceof Error
+                    ? error.message
+                    : "No se pudo iniciar sesión.",
+              );
+            } finally {
+              setSubmitting(false);
+            }
+          }}
+        >
+          <div>
+            <label
+              htmlFor="rh-login-username"
+              className="mb-2 block text-lg leading-6 font-bold text-[#13243f]"
+            >
+              Usuario
+            </label>
+            <div className="relative">
+              <UserRound
+                size={20}
+                aria-hidden="true"
+                className="pointer-events-none absolute top-1/2 left-5 -translate-y-1/2 text-[#586981]"
+              />
+              <input
+                id="rh-login-username"
+                name="username"
+                type="text"
+                autoComplete="username"
+                autoCapitalize="none"
+                spellCheck={false}
+                required
+                value={username}
+                onChange={(event) => {
+                  setUsername(event.target.value);
+                  setLoginError("");
+                  onClearAuthError();
+                }}
+                placeholder="Ingresa tu usuario"
+                className="min-h-[58px] w-full rounded-xl border border-[#cbd6e5] bg-white py-3.5 pr-4 pl-12 text-base text-[#13243f] placeholder:text-[#8492a6] focus:border-[#155bc3] focus:ring-4 focus:ring-[#155bc3]/15 focus:outline-none"
+              />
+            </div>
+          </div>
+          <div>
+            <label
+              htmlFor="rh-login-password"
+              className="mb-2 block text-lg leading-6 font-bold text-[#13243f]"
+            >
+              Contraseña
+            </label>
+            <div className="relative">
+              <LockKeyhole
+                size={20}
+                aria-hidden="true"
+                className="pointer-events-none absolute top-1/2 left-5 -translate-y-1/2 text-[#586981]"
+              />
+              <input
+                id="rh-login-password"
+                name="password"
+                type={showPassword ? "text" : "password"}
+                autoComplete="current-password"
+                required
+                value={password}
+                onChange={(event) => {
+                  setPassword(event.target.value);
+                  setLoginError("");
+                  onClearAuthError();
+                }}
+                placeholder="Ingresa tu contraseña"
+                className="min-h-[58px] w-full rounded-xl border border-[#cbd6e5] bg-white py-3.5 pr-14 pl-12 text-base text-[#13243f] placeholder:text-[#8492a6] focus:border-[#155bc3] focus:ring-4 focus:ring-[#155bc3]/15 focus:outline-none"
+              />
+              <button
+                type="button"
+                aria-label={showPassword ? "Ocultar contraseña" : "Mostrar contraseña"}
+                aria-pressed={showPassword}
+                onClick={() => setShowPassword((visible) => !visible)}
+                className="absolute top-1/2 right-2 grid size-11 -translate-y-1/2 place-items-center rounded-md text-[#4e5f76] hover:bg-[#edf2fa] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#155bc3]"
+              >
+                {showPassword ? (
+                  <EyeOff size={19} aria-hidden="true" />
+                ) : (
+                  <Eye size={19} aria-hidden="true" />
+                )}
+              </button>
+            </div>
+          </div>
+          {(loginError || authError) && (
+            <p
+              role="alert"
+              className="rounded-lg bg-[#fff1ef] px-3 py-2 text-sm text-[#9b251b]"
+            >
+              {loginError || authError}
+            </p>
+          )}
+          <button
+            type="submit"
+            disabled={submitting}
+            className="flex min-h-[60px] w-full items-center justify-center gap-2.5 rounded-[10px] bg-[#155bc3] px-4 text-lg font-bold text-white hover:bg-[#104b9f] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#155bc3] disabled:opacity-70"
+          >
+            {submitting ? "Iniciando sesión..." : "Iniciar sesión"}
+            {!submitting && <ArrowRight size={17} aria-hidden="true" />}
+          </button>
+        </form>
+      </section>
+    </main>
+  );
+}
+
 export default function App() {
+  const [authStatus, setAuthStatus] = useState<AuthStatus>("checking");
+  const [authUser, setAuthUser] = useState<AuthenticatedUser | null>(null);
+  const [authError, setAuthError] = useState("");
   const [page, setPage] = useState<Page>("dashboard");
   const [assets, setAssets] = useState<Asset[]>([]);
   const [projects, setProjects] = useState<Project[]>([]);
@@ -371,6 +581,62 @@ export default function App() {
   const [mobileNav, setMobileNav] = useState(false);
 
   useEffect(() => {
+    let active = true;
+    const token = sessionStorage.getItem(AUTH_TOKEN_KEY);
+
+    if (!token) {
+      setAuthStatus("unauthenticated");
+      return () => {
+        active = false;
+      };
+    }
+
+    const verifySession = async () => {
+      try {
+        const response = await apiFetch("/api/auth/me", { cache: "no-store" });
+        const data = await readOptionalJson<AuthApiResponse>(response);
+        if (!response.ok) {
+          throw new Error(data?.error || `No se pudo verificar la sesión (${response.status}).`);
+        }
+        if (typeof data?.usuario?.usuario !== "string" || !data.usuario.usuario.trim()) {
+          throw new Error("La respuesta del servidor no contiene los datos del usuario.");
+        }
+
+        if (active) {
+          setAuthUser(data.usuario);
+          setAuthStatus("authenticated");
+          setAuthError("");
+        }
+      } catch (error) {
+        if (!active) return;
+        setAuthUser(null);
+        setAuthStatus("unauthenticated");
+        setAuthError(
+          error instanceof Error
+            ? error.message
+            : "No se pudo verificar la sesión con el servidor.",
+        );
+      }
+    };
+
+    void verifySession();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    const handleUnauthorized = () => {
+      setAuthUser(null);
+      setAuthStatus("unauthenticated");
+      setAuthError("La sesión expiró o la cuenta fue desactivada. Inicia sesión nuevamente.");
+    };
+
+    window.addEventListener(AUTH_UNAUTHORIZED_EVENT, handleUnauthorized);
+    return () => window.removeEventListener(AUTH_UNAUTHORIZED_EVENT, handleUnauthorized);
+  }, []);
+
+  useEffect(() => {
     const uppercaseInput = (event: Event) => {
       const target = event.target;
       if (!(target instanceof HTMLInputElement)) return;
@@ -392,13 +658,14 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    if (authStatus !== "authenticated") return;
     const controller = new AbortController();
 
     const loadMovements = async () => {
       setMovementsLoading(true);
       setMovementsError("");
       try {
-        const response = await fetch("/api/movimientos", {
+        const response = await apiFetch("/api/movimientos", {
           signal: controller.signal,
           cache: "no-store",
         });
@@ -431,14 +698,15 @@ export default function App() {
 
     void loadMovements();
     return () => controller.abort();
-  }, []);
+  }, [authStatus]);
 
   useEffect(() => {
+    if (authStatus !== "authenticated") return;
     const controller = new AbortController();
 
     const loadResponsibles = async () => {
       try {
-        const response = await fetch("/api/responsables", {
+        const response = await apiFetch("/api/responsables", {
           signal: controller.signal,
           cache: "no-store",
         });
@@ -474,15 +742,16 @@ export default function App() {
 
     void loadResponsibles();
     return () => controller.abort();
-  }, []);
+  }, [authStatus]);
 
   useEffect(() => {
+    if (authStatus !== "authenticated") return;
     const controller = new AbortController();
 
     const loadProjects = async () => {
       setProjectsError("");
       try {
-        const response = await fetch("/api/proyectos", {
+        const response = await apiFetch("/api/proyectos", {
           signal: controller.signal,
           cache: "no-store",
         });
@@ -509,14 +778,15 @@ export default function App() {
 
     void loadProjects();
     return () => controller.abort();
-  }, []);
+  }, [authStatus]);
 
   useEffect(() => {
+    if (authStatus !== "authenticated") return;
     const controller = new AbortController();
 
     const loadAssets = async () => {
       try {
-        const response = await fetch("/api/herramientas", {
+        const response = await apiFetch("/api/herramientas", {
           signal: controller.signal,
           cache: "no-store",
         });
@@ -576,9 +846,10 @@ export default function App() {
 
     void loadAssets();
     return () => controller.abort();
-  }, []);
+  }, [authStatus]);
 
   useEffect(() => {
+    if (authStatus !== "authenticated") return;
     const controller = new AbortController();
     const timeoutId = window.setTimeout(async () => {
       setInventoryLoading(true);
@@ -590,7 +861,7 @@ export default function App() {
         if (category !== "Todas") params.set("categoria", category);
 
         const query = params.toString();
-        const response = await fetch(
+        const response = await apiFetch(
           `/api/herramientas/resumen${query ? `?${query}` : ""}`,
           { signal: controller.signal, cache: "no-store" },
         );
@@ -630,7 +901,7 @@ export default function App() {
       window.clearTimeout(timeoutId);
       controller.abort();
     };
-  }, [search, category, inventoryRefresh]);
+  }, [search, category, inventoryRefresh, authStatus]);
 
   const inventoryCategories = Array.from(
     grouped.reduce((categories, group) => {
@@ -709,7 +980,7 @@ export default function App() {
     try {
       for (const asset of moved) {
         try {
-          const response = await fetch("/api/movimientos", {
+          const response = await apiFetch("/api/movimientos", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
@@ -752,7 +1023,7 @@ export default function App() {
       }
 
       try {
-        const response = await fetch("/api/movimientos", { cache: "no-store" });
+        const response = await apiFetch("/api/movimientos", { cache: "no-store" });
         const data = await readOptionalJson<ApiMovementsResponse & { error?: string }>(
           response,
         );
@@ -786,6 +1057,44 @@ export default function App() {
   };
 
   const currentTitle = navItems.find((n) => n.id === page)?.label;
+  const profileName = authUser?.usuario ?? "Usuario";
+  const profileRole = authUser?.rol === "administrador" ? "Administrador" : "Usuario";
+  const profileInitials = profileName.slice(0, 2).toUpperCase();
+
+  const handleAuthenticated = (user: AuthenticatedUser) => {
+    setAssets([]);
+    setProjects([]);
+    setResponsibles([]);
+    setMovements([]);
+    setGrouped([]);
+    setAuthUser(user);
+    setAuthStatus("authenticated");
+    setAuthError("");
+  };
+
+  const signOut = () => {
+    sessionStorage.removeItem(AUTH_TOKEN_KEY);
+    setAuthUser(null);
+    setAuthStatus("unauthenticated");
+    setAuthError("");
+  };
+
+  if (authStatus === "checking") {
+    return (
+      <main className="grid min-h-dvh place-items-center bg-[#eaf1fb] text-[#4e5f76]">
+        Verificando sesión...
+      </main>
+    );
+  }
+  if (authStatus !== "authenticated") {
+    return (
+      <LoginScreen
+        authError={authError}
+        onAuthenticated={handleAuthenticated}
+        onClearAuthError={() => setAuthError("")}
+      />
+    );
+  }
 
   return (
     <div className="app-shell">
@@ -818,11 +1127,15 @@ export default function App() {
             <Settings size={18} />
             <span>Configuración</span>
           </button>
+          <button onClick={signOut}>
+            <LogOut size={18} />
+            <span>Cerrar sesión</span>
+          </button>
           <div className="user-card">
-            <div className="avatar">JM</div>
+            <div className="avatar">{profileInitials}</div>
             <div>
-              <strong>Christian Herrera</strong>
-              <span>Jefe de bodega</span>
+              <strong>{profileName}</strong>
+              <span>{profileRole}</span>
             </div>
             <ChevronDown size={15} />
           </div>
@@ -912,7 +1225,7 @@ export default function App() {
               onToggle={async (project) => {
                 const activo = project.status !== "Activa";
                 try {
-                  const response = await fetch(`/api/proyectos/${project.id}/estado`, {
+                  const response = await apiFetch(`/api/proyectos/${project.id}/estado`, {
                     method: "PATCH",
                     headers: { "Content-Type": "application/json" },
                     body: JSON.stringify({ activo }),
@@ -1001,7 +1314,7 @@ export default function App() {
           categories={inventoryCategories}
           initialGroup={selectedType}
           onSave={async (asset, categoryId) => {
-            const response = await fetch("/api/herramientas/crear", {
+            const response = await apiFetch("/api/herramientas/crear", {
               method: "POST",
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({
@@ -1037,7 +1350,7 @@ export default function App() {
           responsibles={responsibles}
           project={editingProject}
           onSave={async (values) => {
-            const response = await fetch(
+            const response = await apiFetch(
               editingProject ? `/api/proyectos/${editingProject.id}` : "/api/proyectos/crear",
               {
                 method: editingProject ? "PUT" : "POST",
@@ -1463,7 +1776,7 @@ function InventoryUnits({
           nombre: group.name,
           categoria: group.categoryId === null ? "" : group.category,
         });
-        const response = await fetch(`/api/herramientas/unidades?${params}`, {
+        const response = await apiFetch(`/api/herramientas/unidades?${params}`, {
           signal: controller.signal,
           cache: "no-store",
         });
@@ -1501,7 +1814,7 @@ function InventoryUnits({
     setDeletingUnit(true);
     setDeleteError("");
     try {
-      const response = await fetch(`/api/herramientas/${unitToDelete.id}/borrar`, {
+      const response = await apiFetch(`/api/herramientas/${unitToDelete.id}/borrar`, {
         method: "DELETE",
       });
 
@@ -1661,7 +1974,7 @@ function InventoryUnits({
           unit={unitToComplete}
           onClose={() => setUnitToComplete(null)}
           onSave={async (details) => {
-            const response = await fetch(
+            const response = await apiFetch(
               `/api/herramientas/${unitToComplete.id}/hoja-vida`,
               {
                 method: "PUT",
@@ -1877,9 +2190,9 @@ function InventoryUnitDetail({
       try {
         const options = { signal: controller.signal, cache: "no-store" as const };
         const [detailResponse, movementsResponse, photosResponse] = await Promise.all([
-          fetch(`/api/herramientas/${unitId}`, options),
-          fetch(`/api/herramientas/${unitId}/movimientos`, options),
-          fetch(`/api/herramientas/${unitId}/fotos`, options),
+          apiFetch(`/api/herramientas/${unitId}`, options),
+          apiFetch(`/api/herramientas/${unitId}/movimientos`, options),
+          apiFetch(`/api/herramientas/${unitId}/fotos`, options),
         ]);
         const data = (await detailResponse.json()) as InventoryUnitDetailData & {
           error?: string;
@@ -1961,7 +2274,7 @@ function InventoryUnitDetail({
     body.append("kind", upload.kind);
     body.append("description", upload.description);
 
-    const response = await fetch(`/api/herramientas/${unitId}/fotos`, {
+    const response = await apiFetch(`/api/herramientas/${unitId}/fotos`, {
       method: "POST",
       body,
     });
@@ -1975,7 +2288,7 @@ function InventoryUnitDetail({
 
     let savedPhotoData = data?.photos?.[0] ?? data?.photo;
     if (!savedPhotoData) {
-      const photosResponse = await fetch(`/api/herramientas/${unitId}/fotos`, {
+      const photosResponse = await apiFetch(`/api/herramientas/${unitId}/fotos`, {
         cache: "no-store",
       });
       const photosData = await readOptionalJson<ApiPhotosResponse & { error?: string }>(
@@ -2023,7 +2336,7 @@ function InventoryUnitDetail({
     const body = new FormData();
     body.append("photo", file);
 
-    const response = await fetch(`/api/herramientas/${unitId}/fotos/${photoId}`, {
+    const response = await apiFetch(`/api/herramientas/${unitId}/fotos/${photoId}`, {
       method: "PUT",
       body,
     });
@@ -2038,7 +2351,7 @@ function InventoryUnitDetail({
   };
 
   const deletePhoto = async (photoId: string) => {
-    const response = await fetch(`/api/herramientas/${unitId}/fotos/${photoId}`, {
+    const response = await apiFetch(`/api/herramientas/${unitId}/fotos/${photoId}`, {
       method: "DELETE",
     });
 
@@ -2098,7 +2411,7 @@ function InventoryUnitDetail({
           }}
           onClose={() => setEditingAsset(false)}
           onSave={async (details) => {
-            const response = await fetch(`/api/herramientas/${unitId}/hoja-vida`, {
+            const response = await apiFetch(`/api/herramientas/${unitId}/hoja-vida`, {
               method: "PUT",
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify(details),
@@ -2836,7 +3149,7 @@ function ResponsiblesPage({
 
   const save = async (person: Responsible) => {
     const editingExisting = editing !== "new";
-    const response = await fetch(
+    const response = await apiFetch(
       editingExisting ? `/api/responsables/${person.id}` : "/api/responsables/crear",
       {
         method: editingExisting ? "PUT" : "POST",
@@ -2963,7 +3276,7 @@ function ResponsiblesPage({
                       onClick={async () => {
                         const activo = person.status !== "Activo";
                         try {
-                          const response = await fetch(
+                          const response = await apiFetch(
                             `/api/responsables/${person.id}/estado`,
                             {
                               method: "PATCH",
